@@ -195,7 +195,7 @@ class StepForm extends Component<Props, State> {
                 hasToggleIcon={true}
               >
                 <If condition={definitionDetail}>
-                  <FormItem required={true}>
+                  <FormItem required={true} style={{ width: '100%' }}>
                     <If condition={definitionDetail && definitionDetail.uiSchema}>
                       <div className="flexright">
                         <Button

@@ -690,7 +690,7 @@ class PolicyDialog extends React.Component<Props, State> {
             </Card>
           </AwaitingType>
           {selectedPolicyItem && !selectedPolicyItem?.properties && (
-            <Loading visible={definitionDetailLoading} style={{ width: '100%' }}>
+            <Loading visible={definitionDetailLoading} inline={false} style={{ width: '100%' }}>
               <Card
                 contentHeight={'auto'}
                 style={{ marginTop: '8px' }}
@@ -714,7 +714,7 @@ class PolicyDialog extends React.Component<Props, State> {
                   </Button>
                 }
               >
-                <Form.Item required={true}>
+                <Form.Item required={true} style={{ width: '100%' }}>
                   <DefinitionPropertiesForm
                     context={{ project: this.props.project, appName: this.props.appName }}
                     key={policyDefinitionDetail?.name}

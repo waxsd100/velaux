@@ -469,7 +469,7 @@ class ComponentDialog extends React.Component<Props, State> {
     return (
       <ModalWithFooter title={this.showComponentTitle()} onClose={onComponentClose} extButtons={this.extButtonList()}>
         <Form field={this.field} className="basic-config-wrapper">
-          <Loading visible={loading} style={{ width: '100%' }}>
+          <Loading visible={loading} inline={false} style={{ width: '100%' }}>
             <Card contentHeight={'auto'} title="Basic Configuration">
               <Row>
                 <Col span={12} style={{ paddingRight: '8px' }}>

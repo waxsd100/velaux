@@ -267,6 +267,7 @@ class UISchema extends Component<Props, State> {
   exprErrors: Record<string, boolean> = {};
   childInvalid: Record<string, boolean> = {};
   lastValid?: boolean;
+  codeEditorId: string = uuid();
 
   // reportValidity tells the parent whether the form can be saved, when that
   // changes. A required field shown only under conditions is left to the
@@ -596,7 +597,7 @@ class UISchema extends Component<Props, State> {
   renderCodeEdit = () => {
     const { value, onChange, definition } = this.props;
     const { codeError } = this.state;
-    const codeID = uuid();
+    const codeID = this.codeEditorId;
     let yamlValue = yaml.dump(value);
     if (yamlValue == '{}\n') {
       yamlValue = '';

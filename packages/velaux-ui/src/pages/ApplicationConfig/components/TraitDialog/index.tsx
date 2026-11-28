@@ -493,9 +493,9 @@ class TraitDialog extends React.Component<Props, State> {
                     </Button>
                   }
                 >
-                  <Loading visible={definitionLoading}>
+                  <Loading visible={definitionLoading} inline={false} style={{ width: '100%' }}>
                     <If condition={definitionDetail}>
-                      <FormItem required={true}>
+                      <FormItem required={true} style={{ width: '100%' }}>
                         <DefinitionPropertiesForm
                           context={{ project: this.props.project, appName: this.props.appName }}
                           key={traitType}

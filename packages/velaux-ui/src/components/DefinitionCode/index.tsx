@@ -18,6 +18,8 @@ type Props = {
 
 class DefinitionCode extends React.Component<Props> {
   editor?: monaco.editor.IStandaloneCodeEditor;
+  resizeObserver?: ResizeObserver;
+  layoutRafId?: number;
 
   componentDidMount() {
     const {
@@ -43,6 +45,8 @@ class DefinitionCode extends React.Component<Props> {
     if (!model) {
       model = monaco.editor.createModel(value, language, modelUri);
       model.setValue(value);
+    } else if (model.getValue() !== value) {
+      model.setValue(value);
     }
     this.editor = monaco.editor.create(container, {
       value,
@@ -53,6 +57,18 @@ class DefinitionCode extends React.Component<Props> {
       model,
       theme: theme,
     });
+    // Re-layout on the next frame and whenever the host container resizes (e.g. modal open animation).
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      this.layoutRafId = window.requestAnimationFrame(() => {
+        this.editor?.layout();
+      });
+    }
+    if (container && typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        this.editor?.layout();
+      });
+      this.resizeObserver.observe(container);
+    }
     // Monaco keeps one theme for the page, which expression editors set light;
     // a code editor takes its own back when focused.
     this.editor.onDidFocusEditorText(() => monaco.editor.setTheme(theme));
@@ -74,12 +90,20 @@ class DefinitionCode extends React.Component<Props> {
   componentWillReceiveProps(nextProps: Props) {
     const { language, value, runtime } = nextProps;
     if (language !== this.props.language || runtime !== this.props.runtime || value !== this.props.value) {
-      if (this.editor) {
-        this.editor.getModel()?.setValue(value || '');
+      const model = this.editor?.getModel();
+      const nextVal = value || '';
+      if (model && model.getValue() !== nextVal) {
+        model.setValue(nextVal);
       }
     }
   }
   componentWillUnmount() {
+    if (this.layoutRafId !== undefined && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(this.layoutRafId);
+    }
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+    }
     if (this.editor) {
       this.editor.dispose();
     }

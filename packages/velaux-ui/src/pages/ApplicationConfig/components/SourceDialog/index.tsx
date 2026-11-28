@@ -323,7 +323,7 @@ class SourceDialog extends React.Component<Props, State> {
             </If>
           </Card>
           <AwaitingType ready={ready}>
-            <Loading visible={loading} style={{ width: '100%' }}>
+            <Loading visible={loading} inline={false} style={{ width: '100%' }}>
               <Card contentHeight="auto" style={{ marginTop: '8px' }} title={i18n.t('Source Properties').toString()}>
                 <If condition={definition && (definition.uiSchema || []).length === 0}>
                   <Message type="notice">
@@ -331,7 +331,7 @@ class SourceDialog extends React.Component<Props, State> {
                   </Message>
                 </If>
                 <If condition={definition && (definition.uiSchema || []).length > 0}>
-                  <Form.Item required={true}>
+                  <Form.Item required={true} style={{ width: '100%' }}>
                     <DefinitionPropertiesForm
                       context={{ project: this.props.project, appName: this.props.appName }}
                       key={definition?.name}

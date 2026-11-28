@@ -652,79 +652,81 @@ class ComponentDialog extends React.Component<Props, State> {
               }
             >
               <Row>
-                <If condition={definitionDetail}>
-                  {(this.state.detectedServices.length > 0 || this.state.envSecrets.length > 0) && (
-                    <div className="component-autofill-bar" style={{ width: '100%' }}>
-                      <span className="component-autofill-label">
-                        <Translation>Auto-fill Env</Translation>:
-                      </span>
-                      {this.state.detectedServices.map((svc) => (
-                        <Button
-                          key={svc.componentName}
-                          size="small"
-                          onClick={() => this.applyAutoFillEnvVars(svc.envVars, svc.label)}
-                        >
-                          <AiOutlinePlus style={{ marginRight: 4 }} />
-                          {svc.label}
-                        </Button>
-                      ))}
-                      {this.state.envSecrets.length > 0 && (
-                        <span className="component-autofill-secret">
-                          <Select
-                            size="small"
-                            style={{ minWidth: 190 }}
-                            value={this.state.selectedSecretName}
-                            onChange={(v) => this.setState({ selectedSecretName: v })}
-                            dataSource={this.state.envSecrets.map((s) => ({
-                              label: `${s.name} (${s.keys.length})`,
-                              value: s.name,
-                            }))}
-                            locale={locale().Select}
-                          />
+                <Col span={24}>
+                  <If condition={definitionDetail}>
+                    {(this.state.detectedServices.length > 0 || this.state.envSecrets.length > 0) && (
+                      <div className="component-autofill-bar" style={{ width: '100%' }}>
+                        <span className="component-autofill-label">
+                          <Translation>Auto-fill Env</Translation>:
+                        </span>
+                        {this.state.detectedServices.map((svc) => (
                           <Button
+                            key={svc.componentName}
                             size="small"
-                            type="secondary"
-                            onClick={() => {
-                              const sec = this.state.envSecrets.find((s) => s.name === this.state.selectedSecretName);
-                              if (!sec) {
-                                return;
-                              }
-                              const entries: EnvVarEntry[] = sec.keys.map((k) => ({
-                                name: k,
-                                valueFrom: { secretKeyRef: { name: sec.name, key: k } },
-                              }));
-                              this.applyAutoFillEnvVars(entries, sec.name);
-                            }}
+                            onClick={() => this.applyAutoFillEnvVars(svc.envVars, svc.label)}
                           >
                             <AiOutlinePlus style={{ marginRight: 4 }} />
-                            <Translation>Add Secret Keys</Translation>
+                            {svc.label}
                           </Button>
-                        </span>
-                      )}
-                    </div>
-                  )}
-                  <DefinitionPropertiesForm
-                    key={this.state.propertiesVersion}
-                    context={{ project: this.props.project, appName: this.props.appName }}
-                    {...init('properties', {
-                      rules: [
-                        propertiesRule(() => this.uiSchemaRef.current, i18n.t('Please check the component properties')),
-                      ],
-                    })}
-                    enableCodeEdit={propertiesMode === 'code'}
-                    uiSchema={definitionDetail && definitionDetail.uiSchema}
-                    definition={{
-                      name: definitionDetail?.name || '',
-                      type: 'component',
-                      description: definitionDetail?.description || '',
-                    }}
-                    onValidityChange={(valid: boolean) => this.setState({ propertiesValid: valid })}
-                    ref={this.uiSchemaRef}
-                    mode={isEditComponent ? 'edit' : 'new'}
-                    deployed={this.props.deployed}
-                    expressions={this.expressionContext()}
-                  />
-                </If>
+                        ))}
+                        {this.state.envSecrets.length > 0 && (
+                          <span className="component-autofill-secret">
+                            <Select
+                              size="small"
+                              style={{ minWidth: 190 }}
+                              value={this.state.selectedSecretName}
+                              onChange={(v) => this.setState({ selectedSecretName: v })}
+                              dataSource={this.state.envSecrets.map((s) => ({
+                                label: `${s.name} (${s.keys.length})`,
+                                value: s.name,
+                              }))}
+                              locale={locale().Select}
+                            />
+                            <Button
+                              size="small"
+                              type="secondary"
+                              onClick={() => {
+                                const sec = this.state.envSecrets.find((s) => s.name === this.state.selectedSecretName);
+                                if (!sec) {
+                                  return;
+                                }
+                                const entries: EnvVarEntry[] = sec.keys.map((k) => ({
+                                  name: k,
+                                  valueFrom: { secretKeyRef: { name: sec.name, key: k } },
+                                }));
+                                this.applyAutoFillEnvVars(entries, sec.name);
+                              }}
+                            >
+                              <AiOutlinePlus style={{ marginRight: 4 }} />
+                              <Translation>Add Secret Keys</Translation>
+                            </Button>
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    <DefinitionPropertiesForm
+                      key={this.state.propertiesVersion}
+                      context={{ project: this.props.project, appName: this.props.appName }}
+                      {...init('properties', {
+                        rules: [
+                          propertiesRule(() => this.uiSchemaRef.current, i18n.t('Please check the component properties')),
+                        ],
+                      })}
+                      enableCodeEdit={propertiesMode === 'code'}
+                      uiSchema={definitionDetail && definitionDetail.uiSchema}
+                      definition={{
+                        name: definitionDetail?.name || '',
+                        type: 'component',
+                        description: definitionDetail?.description || '',
+                      }}
+                      onValidityChange={(valid: boolean) => this.setState({ propertiesValid: valid })}
+                      ref={this.uiSchemaRef}
+                      mode={isEditComponent ? 'edit' : 'new'}
+                      deployed={this.props.deployed}
+                      expressions={this.expressionContext()}
+                    />
+                  </If>
+                </Col>
               </Row>
             </Card>
           </AwaitingType>

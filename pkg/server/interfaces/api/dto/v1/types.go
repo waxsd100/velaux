@@ -1020,6 +1020,28 @@ type UpdateEnvRequest struct {
 	Targets []string `json:"targets,omitempty"  optional:"true"`
 }
 
+// EnvSecretItem describes metadata of an Opaque Kubernetes Secret in an environment's namespace.
+// Secret values are intentionally omitted (write-only via UI).
+type EnvSecretItem struct {
+	Name       string    `json:"name"`
+	Keys       []string  `json:"keys"`
+	CreateTime time.Time `json:"createTime"`
+}
+
+// ListEnvSecretsResponse lists Opaque Secret metadata for an environment's namespace.
+type ListEnvSecretsResponse struct {
+	Secrets   []EnvSecretItem `json:"secrets"`
+	Namespace string          `json:"namespace"`
+	Writable  bool            `json:"writable"`
+}
+
+// UpsertEnvSecretRequest creates or updates an Opaque Kubernetes Secret in a Dev environment namespace.
+// Keys in KeepKeys preserve their existing values during updates; keys in Data are set or overwritten.
+type UpsertEnvSecretRequest struct {
+	Data     map[string]string `json:"data,omitempty" optional:"true"`
+	KeepKeys []string          `json:"keepKeys,omitempty" optional:"true"`
+}
+
 // ListDefinitionResponse list definition response model
 type ListDefinitionResponse struct {
 	Definitions []*DefinitionBase `json:"definitions"`

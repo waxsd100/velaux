@@ -46,23 +46,41 @@ else
 GOIMPORTS=$(shell which goimports)
 endif
 
+# KubeVela CLI and core version the e2e suite runs against. v1.11.2 builds on
+# k8s.io/* v0.31.10 and ships with kubevela/workflow v0.7.3, matching the K3s
+# v1.31 cluster in .github/workflows/server-test.yml.
+VELA_VERSION ?= v1.11.2
+VELA_WORKFLOW_VERSION ?= 0.7.3
+
+# Enabling an addon creates an Application, which the apiserver sends to
+# vela-core's validating webhook. Give the webhook headroom and the controller
+# enough CPU so multi-component addons (e.g. fluxcd) stay inside the timeout.
+VELA_INSTALL_FLAGS ?= --set admissionWebhookTimeout=30 --set resources.limits.cpu=2000m
+
 .PHONY: e2e-setup-core
 e2e-setup-core: install-vela install-core install-addon
 
 .PHONY: install-vela
-install-vela: 
-	curl -fsSl https://kubevela.io/script/install.sh | bash -s v1.10.3
+install-vela:
+	curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors https://kubevela.io/script/install.sh | bash -s $(VELA_VERSION)
 install-core:
-	vela install -v v1.9.2 -y
+	vela install -v $(VELA_VERSION) -y $(VELA_INSTALL_FLAGS)
 install-addon:
+	kubectl rollout status deployment/kubevela-vela-core -n vela-system --timeout=300s
 	vela addon enable fluxcd
-	vela addon enable vela-workflow version="0.6.0" --override-definitions
+	vela addon enable vela-workflow version="$(VELA_WORKFLOW_VERSION)" --override-definitions
 	kubectl wait --for=condition=Ready pod -l app=source-controller -n flux-system --timeout=600s
 	kubectl wait --for=condition=Ready pod -l app=helm-controller -n flux-system --timeout=600s
 	kubectl wait --for=condition=Ready pod -l app.kubernetes.io/name=vela-workflow -n vela-system --timeout=600s
 
 start-addon-mock-server:
-	go run ./e2e-test/addon &
+	go build -o /tmp/vela-addon-mock-server ./e2e-test/addon
+	nohup /tmp/vela-addon-mock-server >/tmp/vela-addon-mock-server.log 2>&1 </dev/null &
+	@for i in $$(seq 1 30); do \
+		if curl -fsS http://127.0.0.1:9098/helm/index.yaml >/dev/null 2>&1; then exit 0; fi; \
+		sleep 1; \
+	done; \
+	echo "addon mock server failed to start:" >&2; cat /tmp/vela-addon-mock-server.log >&2; exit 1
 
 load-image:
 	k3d image import oamdev/velaux:latest || { echo >&2 "kind not installed or error loading image: $(VELA_CORE_TEST_IMAGE)"; exit 1; }

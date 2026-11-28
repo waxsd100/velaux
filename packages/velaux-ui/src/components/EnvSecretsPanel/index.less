@@ -1,0 +1,169 @@
+.env-secrets-panel {
+  .env-secrets-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  .env-secrets-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    color: #64748b;
+    font-size: 13px;
+  }
+
+  .env-secrets-ns-badge {
+    padding: 2px 8px;
+    color: #334155;
+    font-family: monospace;
+    font-size: 12px;
+    background: #eef2f6;
+    border-radius: 4px;
+  }
+
+  .env-secrets-keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .env-secrets-key-tag {
+    cursor: pointer;
+  }
+
+  .env-secrets-readonly-notice {
+    padding: 12px 16px;
+    color: #475569;
+    font-size: 13px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+  }
+
+  .env-secrets-missing-box {
+    margin-bottom: 12px;
+    padding: 10px 14px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: 6px;
+  }
+
+  .env-secrets-missing-title {
+    margin-bottom: 8px;
+    color: #1e40af;
+    font-weight: 600;
+    font-size: 13px;
+  }
+
+  .env-secrets-missing-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 0;
+  }
+}
+
+.env-secret-dialog {
+  .env-secret-section {
+    margin-bottom: 16px;
+  }
+
+  .env-secret-label {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    font-weight: 500;
+  }
+
+  .env-secret-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    margin-bottom: 12px;
+    padding: 8px 10px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    font-size: 12px;
+    color: #475569;
+  }
+
+  .env-secret-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+
+  .env-secret-row-key {
+    flex: 0 0 36%;
+  }
+
+  .env-secret-row-val {
+    flex: 1;
+  }
+
+  .env-secret-dotenv-box {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+  }
+
+  .env-secret-dotenv-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: flex-end;
+    margin-top: 8px;
+  }
+
+  .env-secret-gh-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .env-secret-gh-list {
+    max-height: 220px;
+    margin-top: 10px;
+    padding: 6px 8px;
+    overflow-y: auto;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 4px;
+  }
+
+  .env-secret-gh-item {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 4px 2px;
+    font-size: 12px;
+    border-bottom: 1px solid #f1f5f9;
+
+    &:last-child {
+      border-bottom: none;
+    }
+  }
+
+  .env-secret-gh-comment {
+    overflow: hidden;
+    color: #64748b;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}

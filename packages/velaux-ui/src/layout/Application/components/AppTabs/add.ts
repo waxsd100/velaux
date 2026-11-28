@@ -47,6 +47,7 @@ export function environmentViews(
     { key: 'graph', label: 'Application Graph', to: `${status}/graph`, active: (p) => under(p, `${status}/graph`) },
     { key: 'instances', label: 'Instances', to: `${base}/instances`, active: (p) => under(p, `${base}/instances`) },
     { key: 'logs', label: 'Logs', to: `${base}/logs`, active: (p) => under(p, `${base}/logs`) },
+    { key: 'secrets', label: 'Secrets', to: `${base}/secrets`, active: (p) => under(p, `${base}/secrets`) },
     { key: 'workflow', label: 'Workflow', to: `${base}/workflow`, active: (p) => under(p, `${base}/workflow`) },
     { key: 'yaml', label: 'YAML', to: `${base}/yaml`, active: (p) => under(p, `${base}/yaml`) },
   ];

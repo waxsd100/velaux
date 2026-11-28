@@ -11,6 +11,8 @@ import {
   getExpressionEnv,
   setExpressionOptIn,
 } from '../../../../api/application';
+import { listEnvSecrets } from '../../../../api/env';
+import type { EnvSecretItem } from '../../../../api/env';
 import type { ExpressionContext } from '../../../../components/UISchema';
 import type { ExpressionEnv } from '../../../../extends/ExpressionEditor';
 import { detailComponentDefinition } from '../../../../api/definitions';
@@ -28,14 +30,17 @@ import type {
   ApplicationComponent,
   ApplicationComponentConfig,
   ApplicationComponentBase,
+  EnvBinding,
 } from '@velaux/data';
 import { checkName } from '../../../../utils/common';
 import { locale } from '../../../../utils/locale';
 import { transComponentDefinitions } from '../../../../utils/utils';
+import { detectDatabaseServices, mergeEnvVars } from '../../../../utils/serviceAutofill';
+import type { DetectedService, EnvVarEntry } from '../../../../utils/serviceAutofill';
 
 import './index.less';
 import '../ComponentList/index.less';
-import { AiOutlineLink } from 'react-icons/ai';
+import { AiOutlineLink, AiOutlinePlus } from 'react-icons/ai';
 import type { ComponentDependency } from '@velaux/data';
 import type { DependencyItem } from '../../../../utils/dependencies';
 
@@ -53,6 +58,7 @@ type Props = {
   temporaryTraitList: Trait[];
   componentDefinitions: [];
   components: ApplicationComponentBase[];
+  envbinding?: EnvBinding[];
   onComponentOK: () => void;
   onComponentClose: () => void;
   dispatch?: any;
@@ -76,6 +82,10 @@ type State = {
   editComponent?: ApplicationComponent;
   loading: boolean;
   propertiesMode: string;
+  propertiesVersion: number;
+  detectedServices: DetectedService[];
+  envSecrets: EnvSecretItem[];
+  selectedSecretName: string;
 };
 
 @connect()
@@ -90,9 +100,56 @@ class ComponentDialog extends React.Component<Props, State> {
       isUpdateComponentLoading: false,
       loading: true,
       propertiesMode: 'native',
+      propertiesVersion: 0,
+      detectedServices: [],
+      envSecrets: [],
+      selectedSecretName: '',
     };
     this.uiSchemaRef = React.createRef();
   }
+
+  loadAutofillSources = async () => {
+    const { appName, components, componentName, envbinding } = this.props;
+    if (appName && Array.isArray(components) && components.length > 0) {
+      const siblings = components.filter((c) => c.name !== componentName);
+      Promise.all(siblings.map((c) => getApplicationComponent(appName, c.name).catch(() => undefined))).then(
+        (details) => {
+          const valid = details
+            .filter(Boolean)
+            .map((d: any) => ({ name: d.name, properties: d.properties }));
+          this.setState({ detectedServices: detectDatabaseServices(valid) });
+        }
+      );
+    }
+    const devEnv = (envbinding || []).find((e) => e.name.startsWith('dev-'))?.name || envbinding?.[0]?.name;
+    if (devEnv) {
+      listEnvSecrets(devEnv)
+        .then((res) => {
+          if (res && Array.isArray(res.secrets)) {
+            const nonEmpty = res.secrets.filter((s) => s.keys && s.keys.length > 0);
+            this.setState({
+              envSecrets: nonEmpty,
+              selectedSecretName: nonEmpty[0]?.name || '',
+            });
+          }
+        })
+        .catch(() => {});
+    }
+  };
+
+  applyAutoFillEnvVars = (additions: EnvVarEntry[], sourceLabel: string) => {
+    const current = this.field.getValue('properties');
+    const baseProps: Record<string, any> = current && typeof current === 'object' ? _.cloneDeep(current) : {};
+    const { merged, addedCount } = mergeEnvVars(baseProps.env, additions);
+    if (addedCount === 0) {
+      Message.notice(i18n.t('All environment variables from this source are already set').toString());
+      return;
+    }
+    baseProps.env = merged;
+    this.field.setValue('properties', baseProps);
+    this.setState((prev) => ({ propertiesVersion: prev.propertiesVersion + 1 }));
+    Message.success(`${i18n.t('Auto-filled environment variables').toString()}: ${sourceLabel} (+${addedCount})`);
+  };
 
   loadExpressionEnv = async () => {
     const { appName } = this.props;
@@ -137,6 +194,7 @@ class ComponentDialog extends React.Component<Props, State> {
 
   componentDidMount() {
     this.loadExpressionEnv();
+    this.loadAutofillSources();
     const { isEditComponent, dispatch, appName, project } = this.props;
     if (isEditComponent) {
       this.onGetEditComponentInfo(() => {
@@ -594,28 +652,81 @@ class ComponentDialog extends React.Component<Props, State> {
               }
             >
               <Row>
-                <If condition={definitionDetail}>
-                  <DefinitionPropertiesForm
-                    context={{ project: this.props.project, appName: this.props.appName }}
-                    {...init('properties', {
-                      rules: [
-                        propertiesRule(() => this.uiSchemaRef.current, i18n.t('Please check the component properties')),
-                      ],
-                    })}
-                    enableCodeEdit={propertiesMode === 'code'}
-                    uiSchema={definitionDetail && definitionDetail.uiSchema}
-                    definition={{
-                      name: definitionDetail?.name || '',
-                      type: 'component',
-                      description: definitionDetail?.description || '',
-                    }}
-                    onValidityChange={(valid: boolean) => this.setState({ propertiesValid: valid })}
-                    ref={this.uiSchemaRef}
-                    mode={isEditComponent ? 'edit' : 'new'}
-                    deployed={this.props.deployed}
-                    expressions={this.expressionContext()}
-                  />
-                </If>
+                <Col span={24}>
+                  <If condition={definitionDetail}>
+                    {(this.state.detectedServices.length > 0 || this.state.envSecrets.length > 0) && (
+                      <div className="component-autofill-bar" style={{ width: '100%' }}>
+                        <span className="component-autofill-label">
+                          <Translation>Auto-fill Env</Translation>:
+                        </span>
+                        {this.state.detectedServices.map((svc) => (
+                          <Button
+                            key={svc.componentName}
+                            size="small"
+                            onClick={() => this.applyAutoFillEnvVars(svc.envVars, svc.label)}
+                          >
+                            <AiOutlinePlus style={{ marginRight: 4 }} />
+                            {svc.label}
+                          </Button>
+                        ))}
+                        {this.state.envSecrets.length > 0 && (
+                          <span className="component-autofill-secret">
+                            <Select
+                              size="small"
+                              style={{ minWidth: 190 }}
+                              value={this.state.selectedSecretName}
+                              onChange={(v) => this.setState({ selectedSecretName: v })}
+                              dataSource={this.state.envSecrets.map((s) => ({
+                                label: `${s.name} (${s.keys.length})`,
+                                value: s.name,
+                              }))}
+                              locale={locale().Select}
+                            />
+                            <Button
+                              size="small"
+                              type="secondary"
+                              onClick={() => {
+                                const sec = this.state.envSecrets.find((s) => s.name === this.state.selectedSecretName);
+                                if (!sec) {
+                                  return;
+                                }
+                                const entries: EnvVarEntry[] = sec.keys.map((k) => ({
+                                  name: k,
+                                  valueFrom: { secretKeyRef: { name: sec.name, key: k } },
+                                }));
+                                this.applyAutoFillEnvVars(entries, sec.name);
+                              }}
+                            >
+                              <AiOutlinePlus style={{ marginRight: 4 }} />
+                              <Translation>Add Secret Keys</Translation>
+                            </Button>
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    <DefinitionPropertiesForm
+                      key={this.state.propertiesVersion}
+                      context={{ project: this.props.project, appName: this.props.appName }}
+                      {...init('properties', {
+                        rules: [
+                          propertiesRule(() => this.uiSchemaRef.current, i18n.t('Please check the component properties')),
+                        ],
+                      })}
+                      enableCodeEdit={propertiesMode === 'code'}
+                      uiSchema={definitionDetail && definitionDetail.uiSchema}
+                      definition={{
+                        name: definitionDetail?.name || '',
+                        type: 'component',
+                        description: definitionDetail?.description || '',
+                      }}
+                      onValidityChange={(valid: boolean) => this.setState({ propertiesValid: valid })}
+                      ref={this.uiSchemaRef}
+                      mode={isEditComponent ? 'edit' : 'new'}
+                      deployed={this.props.deployed}
+                      expressions={this.expressionContext()}
+                    />
+                  </If>
+                </Col>
               </Row>
             </Card>
           </AwaitingType>

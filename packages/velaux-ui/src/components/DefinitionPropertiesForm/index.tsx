@@ -85,7 +85,7 @@ class DefinitionPropertiesForm extends Component<Props, State> implements Proper
   renderGeneric(notice?: string) {
     const { context, ...rest } = this.props;
     return (
-      <div>
+      <div className="definition-properties-form" style={{ width: '100%' }}>
         {notice && (
           <Message type="warning" style={{ marginBottom: 8 }}>
             {notice}

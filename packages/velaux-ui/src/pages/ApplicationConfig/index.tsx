@@ -784,7 +784,7 @@ class ApplicationConfig extends Component<Props, State> {
                                 style={{ marginRight: 8 }}
                                 onClick={() => this.setState({ visibleQuickService: true })}
                               >
-                                <Translation>Quick Add DB / Redis</Translation>
+                                <Translation>Quick Add Service</Translation>
                               </Button>
                             </Permission>,
                             <Permission
@@ -973,6 +973,7 @@ class ApplicationConfig extends Component<Props, State> {
           visible={this.state.visibleQuickService}
           appName={appName}
           envbinding={envbinding || []}
+          components={components || []}
           onClose={() => this.setState({ visibleQuickService: false })}
           onOK={() => {
             this.setState({ visibleQuickService: false });

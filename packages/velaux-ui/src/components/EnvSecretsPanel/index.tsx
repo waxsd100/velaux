@@ -52,8 +52,13 @@ type SecretPreset = {
 
 const SECRET_PRESETS: SecretPreset[] = [
   { id: 'postgres', label: 'PostgreSQL', suffix: 'db-secret', keys: ['POSTGRES_PASSWORD'] },
-  { id: 'mysql', label: 'MySQL / MariaDB', suffix: 'db-secret', keys: ['MYSQL_ROOT_PASSWORD', 'MYSQL_PASSWORD'] },
-  { id: 'redis', label: 'Redis', suffix: 'redis-secret', keys: ['REDIS_PASSWORD'] },
+  { id: 'mysql', label: 'MySQL / MariaDB', suffix: 'mysql-secret', keys: ['MYSQL_ROOT_PASSWORD', 'MYSQL_PASSWORD'] },
+  { id: 'mongodb', label: 'MongoDB', suffix: 'mongo-secret', keys: ['MONGO_INITDB_ROOT_PASSWORD'] },
+  { id: 'redis', label: 'Redis / Valkey', suffix: 'redis-secret', keys: ['REDIS_PASSWORD'] },
+  { id: 'rabbitmq', label: 'RabbitMQ', suffix: 'rabbitmq-secret', keys: ['RABBITMQ_DEFAULT_PASS'] },
+  { id: 'meilisearch', label: 'Meilisearch', suffix: 'meili-secret', keys: ['MEILI_MASTER_KEY'] },
+  { id: 'qdrant', label: 'Qdrant', suffix: 'qdrant-secret', keys: ['QDRANT__SERVICE__API_KEY'] },
+  { id: 'rustfs', label: 'RustFS (S3)', suffix: 's3-secret', keys: ['RUSTFS_SECRET_KEY'] },
 ];
 
 const SECRET_NAME_RE = /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/;

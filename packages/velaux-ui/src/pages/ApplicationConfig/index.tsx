@@ -51,6 +51,7 @@ import EditAppDialog from '../ApplicationList/components/EditAppDialog';
 
 import ComponentDialog from './components/ComponentDialog';
 import ComponentList from './components/ComponentList';
+import QuickAddServiceDialog from './components/QuickAddServiceDialog';
 import { dependencyItems } from '../../utils/dependencies';
 import PolicyDialog from './components/PolicyDialog';
 import PolicyList from './components/PolicyList';
@@ -99,6 +100,7 @@ type State = {
   showEditApplication: boolean;
   editItem?: ApplicationBase;
   visibleComponent: boolean;
+  visibleQuickService: boolean;
   temporaryTraitList: Trait[];
   isEditComponent: boolean;
   componentDefinitions: [];
@@ -128,6 +130,7 @@ class ApplicationConfig extends Component<Props, State> {
       createTriggerInfo: { name: '', workflowName: '', type: 'webhook', token: '' },
       showEditApplication: false,
       visibleComponent: false,
+      visibleQuickService: false,
       temporaryTraitList: [],
       isEditComponent: false,
       componentDefinitions: [],
@@ -769,6 +772,23 @@ class ApplicationConfig extends Component<Props, State> {
                       !applicationDetail?.readOnly
                         ? [
                             <Permission
+                              key={'quick-service'}
+                              request={{
+                                resource: `project:${projectName}/application:${applicationDetail?.name}/component:*`,
+                                action: 'create',
+                              }}
+                              project={projectName}
+                            >
+                              <Button
+                                type="secondary"
+                                style={{ marginRight: 8 }}
+                                onClick={() => this.setState({ visibleQuickService: true })}
+                              >
+                                <Translation>Quick Add DB / Redis</Translation>
+                              </Button>
+                            </Permission>,
+                            <Permission
+                              key={'add-component'}
                               request={{
                                 resource: `project:${projectName}/application:${applicationDetail?.name}/component:*`,
                                 action: 'create',
@@ -939,6 +959,7 @@ class ApplicationConfig extends Component<Props, State> {
             appName={appName}
             componentName={componentName}
             components={components || []}
+            envbinding={envbinding || []}
             dependencies={dependencyItems(componentName, dependencyEdges)}
             dependencyEdges={dependencyEdges}
             isEditComponent={isEditComponent}
@@ -948,6 +969,16 @@ class ApplicationConfig extends Component<Props, State> {
             onComponentOK={this.onComponentOK}
           />
         </If>
+        <QuickAddServiceDialog
+          visible={this.state.visibleQuickService}
+          appName={appName}
+          envbinding={envbinding || []}
+          onClose={() => this.setState({ visibleQuickService: false })}
+          onOK={() => {
+            this.setState({ visibleQuickService: false });
+            this.onLoadApplicationComponents();
+          }}
+        />
         <If condition={visibleSource}>
           <SourceDialog
             project={applicationDetail?.project?.name || ''}

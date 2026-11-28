@@ -1,11 +1,13 @@
-import { Button, Dialog, Input, Message, Table, Tag } from '@alifd/next';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Button, Checkbox, Dialog, Input, Message, Table, Tag } from '@alifd/next';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AiOutlineDelete,
   AiOutlineEdit,
   AiOutlineEye,
   AiOutlineEyeInvisible,
+  AiOutlineGithub,
   AiOutlinePlus,
+  AiOutlineReload,
 } from 'react-icons/ai';
 import { HiOutlineRefresh } from 'react-icons/hi';
 
@@ -13,7 +15,14 @@ import { deleteEnvSecret, listEnvSecrets, upsertEnvSecret } from '../../api/env'
 import type { EnvSecretItem } from '../../api/env';
 import i18n from '../../i18n';
 import { momentDate } from '../../utils/common';
-import { parseDotEnv } from '../../utils/dotenv';
+import {
+  generateSecretValue,
+  parseDotEnv,
+  parseDotEnvWithMeta,
+  resolveGitHubEnvExampleUrls,
+} from '../../utils/dotenv';
+import type { DotEnvEntry } from '../../utils/dotenv';
+import type { ExpectedSecretRef } from '../../utils/serviceAutofill';
 import { locale } from '../../utils/locale';
 import { RowAction } from '../RowAction';
 import { Translation } from '../Translation';
@@ -23,6 +32,7 @@ import './index.less';
 type Props = {
   envName: string;
   readOnly?: boolean;
+  expectedSecrets?: ExpectedSecretRef[];
 };
 
 type SecretRow = {
@@ -33,10 +43,28 @@ type SecretRow = {
   revealed: boolean;
 };
 
+type SecretPreset = {
+  id: string;
+  label: string;
+  suffix: string;
+  keys: string[];
+};
+
+const SECRET_PRESETS: SecretPreset[] = [
+  { id: 'postgres', label: 'PostgreSQL', suffix: 'db-secret', keys: ['POSTGRES_PASSWORD'] },
+  { id: 'mysql', label: 'MySQL / MariaDB', suffix: 'db-secret', keys: ['MYSQL_ROOT_PASSWORD', 'MYSQL_PASSWORD'] },
+  { id: 'redis', label: 'Redis', suffix: 'redis-secret', keys: ['REDIS_PASSWORD'] },
+];
+
 const SECRET_NAME_RE = /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/;
 const SECRET_KEY_RE = /^[-._a-zA-Z0-9]+$/;
 
-const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly }) => {
+function defaultSecretPrefix(envName: string, namespace: string): string {
+  const base = (namespace || envName || 'app').replace(/^dev-/, '');
+  return base.toLowerCase().replace(/[^a-z0-9-]/g, '-') || 'app';
+}
+
+const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly, expectedSecrets }) => {
   const [secrets, setSecrets] = useState<EnvSecretItem[]>([]);
   const [namespace, setNamespace] = useState<string>('');
   const [writable, setWritable] = useState<boolean>(false);
@@ -47,8 +75,16 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly }) => {
   const [secretName, setSecretName] = useState<string>('');
   const [rows, setRows] = useState<SecretRow[]>([]);
   const [saving, setSaving] = useState<boolean>(false);
+
   const [showDotEnv, setShowDotEnv] = useState<boolean>(false);
   const [dotEnvText, setDotEnvText] = useState<string>('');
+
+  const [showGitHub, setShowGitHub] = useState<boolean>(false);
+  const [githubInput, setGithubInput] = useState<string>('');
+  const [githubLoading, setGithubLoading] = useState<boolean>(false);
+  const [githubEntries, setGithubEntries] = useState<DotEnvEntry[]>([]);
+  const [githubSelected, setGithubSelected] = useState<Record<string, boolean>>({});
+
   const nextRowIdRef = useRef<number>(1);
 
   const load = useCallback(() => {
@@ -73,19 +109,73 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly }) => {
 
   const canModify = writable && !readOnly;
 
-  const openCreate = () => {
-    setIsEdit(false);
-    setSecretName('');
-    nextRowIdRef.current = 2;
-    setRows([{ id: 1, key: '', value: '', existing: false, revealed: false }]);
+  const missingRefs = useMemo(() => {
+    if (!expectedSecrets || expectedSecrets.length === 0) {
+      return [];
+    }
+    const existingByName = new Map(secrets.map((s) => [s.name, new Set(s.keys || [])]));
+    const out: Array<{
+      secretName: string;
+      missingKeys: string[];
+      existingItem?: EnvSecretItem;
+      components: string[];
+    }> = [];
+    for (const ref of expectedSecrets) {
+      const existingKeys = existingByName.get(ref.secretName);
+      if (!existingKeys) {
+        out.push({
+          secretName: ref.secretName,
+          missingKeys: ref.keys,
+          components: ref.components,
+        });
+      } else {
+        const missingKeys = ref.keys.filter((k) => !existingKeys.has(k));
+        if (missingKeys.length > 0) {
+          out.push({
+            secretName: ref.secretName,
+            missingKeys,
+            existingItem: secrets.find((s) => s.name === ref.secretName),
+            components: ref.components,
+          });
+        }
+      }
+    }
+    return out;
+  }, [expectedSecrets, secrets]);
+
+  const resetImportPanels = () => {
     setShowDotEnv(false);
     setDotEnvText('');
+    setShowGitHub(false);
+    setGithubEntries([]);
+    setGithubSelected({});
+  };
+
+  const openCreate = (prefillName = '', prefillKeys?: Array<{ key: string; value?: string }>) => {
+    setIsEdit(false);
+    setSecretName(prefillName);
+    if (prefillKeys && prefillKeys.length > 0) {
+      const initial: SecretRow[] = prefillKeys.map((entry, idx) => ({
+        id: idx + 1,
+        key: entry.key,
+        value: entry.value || '',
+        existing: false,
+        revealed: false,
+      }));
+      nextRowIdRef.current = initial.length + 1;
+      setRows(initial);
+    } else {
+      nextRowIdRef.current = 2;
+      setRows([{ id: 1, key: '', value: '', existing: false, revealed: false }]);
+    }
+    resetImportPanels();
     setDialogVisible(true);
   };
 
-  const openEdit = (item: EnvSecretItem) => {
+  const openEdit = (item: EnvSecretItem, extraKeys: string[] = []) => {
     setIsEdit(true);
     setSecretName(item.name);
+    const existingSet = new Set(item.keys || []);
     const initialRows: SecretRow[] = (item.keys || []).map((k, idx) => ({
       id: idx + 1,
       key: k,
@@ -93,14 +183,35 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly }) => {
       existing: true,
       revealed: false,
     }));
-    if (initialRows.length === 0) {
-      initialRows.push({ id: 1, key: '', value: '', existing: false, revealed: false });
+    let counter = initialRows.length + 1;
+    for (const k of extraKeys) {
+      if (!existingSet.has(k)) {
+        initialRows.push({ id: counter++, key: k, value: '', existing: false, revealed: false });
+      }
     }
-    nextRowIdRef.current = initialRows.length + 1;
+    if (initialRows.length === 0) {
+      initialRows.push({ id: counter++, key: '', value: '', existing: false, revealed: false });
+    }
+    nextRowIdRef.current = counter;
     setRows(initialRows);
-    setShowDotEnv(false);
-    setDotEnvText('');
+    resetImportPanels();
     setDialogVisible(true);
+  };
+
+  const applyPreset = (preset: SecretPreset) => {
+    const prefix = defaultSecretPrefix(envName, namespace);
+    if (!isEdit) {
+      setSecretName(`${prefix}-${preset.suffix}`);
+    }
+    const generatedRows: SecretRow[] = preset.keys.map((key) => ({
+      id: nextRowIdRef.current++,
+      key,
+      value: generateSecretValue(32),
+      existing: false,
+      revealed: false,
+    }));
+    setRows(generatedRows);
+    Message.success(i18n.t('Applied preset with generated random passwords').toString());
   };
 
   const addRow = () => {
@@ -143,6 +254,84 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly }) => {
     setDotEnvText('');
     setShowDotEnv(false);
     Message.success(i18n.t('Imported entries from .env').toString());
+  };
+
+  const fetchGitHubEnvExample = async () => {
+    const urls = resolveGitHubEnvExampleUrls(githubInput);
+    if (urls.length === 0) {
+      Message.warning(i18n.t('Enter a GitHub repo (owner/repo) or .env.example URL').toString());
+      return;
+    }
+    setGithubLoading(true);
+    try {
+      let text = '';
+      for (const url of urls) {
+        const res = await fetch(url);
+        if (res.ok) {
+          text = await res.text();
+          break;
+        }
+      }
+      if (!text) {
+        Message.error(i18n.t('Could not find .env.example in this GitHub repository').toString());
+        return;
+      }
+      const entries = parseDotEnvWithMeta(text);
+      if (entries.length === 0) {
+        Message.warning(i18n.t('No KEY=VALUE entries found').toString());
+        return;
+      }
+      const requiredSecrets = entries.filter((e) => e.looksSecret && !e.optional);
+      const selected: Record<string, boolean> = {};
+      for (const e of entries) {
+        selected[e.key] = requiredSecrets.length > 0 ? e.looksSecret && !e.optional : e.looksSecret;
+      }
+      setGithubEntries(entries);
+      setGithubSelected(selected);
+    } catch (_err) {
+      Message.error(i18n.t('Failed to fetch .env.example from GitHub').toString());
+    } finally {
+      setGithubLoading(false);
+    }
+  };
+
+  const selectGitHubPreset = (mode: 'secrets' | 'all' | 'none') => {
+    const next: Record<string, boolean> = {};
+    for (const e of githubEntries) {
+      if (mode === 'all') {
+        next[e.key] = true;
+      } else if (mode === 'secrets') {
+        next[e.key] = e.looksSecret;
+      } else {
+        next[e.key] = false;
+      }
+    }
+    setGithubSelected(next);
+  };
+
+  const applyGitHubSelection = () => {
+    const chosen = githubEntries.filter((e) => githubSelected[e.key]);
+    if (chosen.length === 0) {
+      Message.warning(i18n.t('Select at least one key').toString());
+      return;
+    }
+    setRows((prev) => {
+      const next = prev.filter((r) => r.key.trim() !== '' || r.value !== '');
+      for (const entry of chosen) {
+        if (!next.some((r) => r.key === entry.key)) {
+          next.push({
+            id: nextRowIdRef.current++,
+            key: entry.key,
+            value: '',
+            existing: false,
+            revealed: false,
+          });
+        }
+      }
+      return next;
+    });
+    setShowGitHub(false);
+    Message.success(i18n.t('Imported keys from .env.example').toString());
   };
 
   const handleSave = () => {
@@ -231,7 +420,9 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly }) => {
           </span>
           <span className="env-secrets-ns-badge">{namespace || envName}</span>
           <span>
-            <Translation>Secret values are write-only and hidden after saving. Click a key to copy secretKeyRef YAML.</Translation>
+            <Translation>
+              Secret values are write-only and hidden after saving. Click a key to copy secretKeyRef YAML.
+            </Translation>
           </span>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -239,12 +430,46 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly }) => {
             <HiOutlineRefresh />
           </Button>
           {canModify && (
-            <Button type="primary" onClick={openCreate}>
+            <Button type="primary" onClick={() => openCreate()}>
               <Translation>New Secret</Translation>
             </Button>
           )}
         </div>
       </div>
+
+      {canModify && missingRefs.length > 0 && (
+        <div className="env-secrets-missing-box">
+          <div className="env-secrets-missing-title">
+            <Translation>Secrets referenced by components in this application</Translation>
+          </div>
+          {missingRefs.map((ref) => (
+            <div key={ref.secretName} className="env-secrets-missing-row">
+              <div>
+                <code>{ref.secretName}</code>
+                <span style={{ marginLeft: 8, color: '#475569', fontSize: 12 }}>
+                  ({ref.missingKeys.join(', ')})
+                </span>
+              </div>
+              <Button
+                size="small"
+                type="primary"
+                onClick={() => {
+                  if (ref.existingItem) {
+                    openEdit(ref.existingItem, ref.missingKeys);
+                  } else {
+                    openCreate(
+                      ref.secretName,
+                      ref.missingKeys.map((k) => ({ key: k }))
+                    );
+                  }
+                }}
+              >
+                <Translation>{ref.existingItem ? 'Fill missing keys' : 'Create with keys'}</Translation>
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {!loading && !writable ? (
         <div className="env-secrets-readonly-notice">
@@ -319,9 +544,22 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly }) => {
         onClose={() => setDialogVisible(false)}
         okProps={{ loading: saving }}
         locale={locale().Dialog}
-        style={{ width: 680 }}
+        style={{ width: 740 }}
         className="env-secret-dialog"
       >
+        {!isEdit && (
+          <div className="env-secret-presets">
+            <span>
+              <Translation>Quick Presets</Translation>:
+            </span>
+            {SECRET_PRESETS.map((preset) => (
+              <Button key={preset.id} size="small" onClick={() => applyPreset(preset)}>
+                {preset.label}
+              </Button>
+            ))}
+          </div>
+        )}
+
         <div className="env-secret-section">
           <div className="env-secret-label">
             <span>
@@ -332,7 +570,7 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly }) => {
             value={secretName}
             disabled={isEdit}
             onChange={(v) => setSecretName(v)}
-            placeholder="robopolice-bot-secret"
+            placeholder={`${defaultSecretPrefix(envName, namespace)}-bot-secret`}
             style={{ width: '100%' }}
           />
         </div>
@@ -342,8 +580,24 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly }) => {
             <span>
               <Translation>Key-Value Pairs</Translation>
             </span>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <Button size="small" onClick={() => setShowDotEnv((s) => !s)}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <Button
+                size="small"
+                onClick={() => {
+                  setShowGitHub((s) => !s);
+                  setShowDotEnv(false);
+                }}
+              >
+                <AiOutlineGithub style={{ marginRight: 4 }} />
+                <Translation>Fetch .env.example</Translation>
+              </Button>
+              <Button
+                size="small"
+                onClick={() => {
+                  setShowDotEnv((s) => !s);
+                  setShowGitHub(false);
+                }}
+              >
                 <Translation>Import from .env</Translation>
               </Button>
               <Button size="small" type="secondary" onClick={addRow}>
@@ -352,6 +606,71 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly }) => {
               </Button>
             </div>
           </div>
+
+          {showGitHub && (
+            <div className="env-secret-dotenv-box">
+              <div className="env-secret-gh-row">
+                <Input
+                  value={githubInput}
+                  onChange={(v) => setGithubInput(v)}
+                  placeholder="owner/repo (e.g. waxsd100/RoboPolice)"
+                  style={{ flex: 1 }}
+                />
+                <Button size="small" type="primary" loading={githubLoading} onClick={fetchGitHubEnvExample}>
+                  <Translation>Fetch Keys</Translation>
+                </Button>
+              </div>
+              {githubEntries.length > 0 && (
+                <>
+                  <div className="env-secret-dotenv-actions" style={{ justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <Button size="small" text onClick={() => selectGitHubPreset('secrets')}>
+                        <Translation>Secret keys only</Translation>
+                      </Button>
+                      <Button size="small" text onClick={() => selectGitHubPreset('all')}>
+                        <Translation>Select all</Translation>
+                      </Button>
+                      <Button size="small" text onClick={() => selectGitHubPreset('none')}>
+                        <Translation>Clear</Translation>
+                      </Button>
+                    </div>
+                    <Button size="small" type="primary" onClick={applyGitHubSelection}>
+                      <Translation>Add Selected Keys</Translation>
+                    </Button>
+                  </div>
+                  <div className="env-secret-gh-list">
+                    {githubEntries.map((entry) => (
+                      <div key={entry.key} className="env-secret-gh-item">
+                        <Checkbox
+                          checked={Boolean(githubSelected[entry.key])}
+                          onChange={(checked) =>
+                            setGithubSelected((prev) => ({ ...prev, [entry.key]: checked }))
+                          }
+                        >
+                          <code>{entry.key}</code>
+                        </Checkbox>
+                        {entry.looksSecret && (
+                          <Tag size="small" color="orange">
+                            <Translation>Secret</Translation>
+                          </Tag>
+                        )}
+                        {entry.optional && (
+                          <Tag size="small">
+                            <Translation>Optional</Translation>
+                          </Tag>
+                        )}
+                        {entry.comment && (
+                          <span className="env-secret-gh-comment" title={entry.comment}>
+                            {entry.comment}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           {showDotEnv && (
             <div className="env-secret-dotenv-box">
@@ -401,6 +720,14 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly }) => {
                   </span>
                 }
               />
+              <Button
+                text
+                title={i18n.t('Generate random value').toString()}
+                aria-label={i18n.t('Generate random value').toString()}
+                onClick={() => updateRow(row.id, { value: generateSecretValue(32), revealed: true })}
+              >
+                <AiOutlineReload />
+              </Button>
               <Button text warning onClick={() => removeRow(row.id)} aria-label="Remove key">
                 <AiOutlineDelete />
               </Button>

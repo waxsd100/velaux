@@ -3,7 +3,7 @@ import { Table, Message, Dialog } from '@alifd/next';
 import { Link } from 'dva/router';
 import React, { Component } from 'react';
 import { RowAction } from '../../../../components/RowAction';
-import { AiOutlineDelete, AiOutlineEdit, AiOutlineKey } from 'react-icons/ai';
+import { AiOutlineDelete, AiOutlineEdit, AiOutlineLock } from 'react-icons/ai';
 
 import { deleteEnv } from '../../../../api/env';
 import { AliasName } from '../../../../components/AliasName';
@@ -138,7 +138,7 @@ class TableList extends Component<Props, State> {
                 project={record.project.name}
               >
                 <RowAction
-                  icon={<AiOutlineKey />}
+                  icon={<AiOutlineLock />}
                   label="Secrets"
                   onClick={() => {
                     this.openSecrets(record);

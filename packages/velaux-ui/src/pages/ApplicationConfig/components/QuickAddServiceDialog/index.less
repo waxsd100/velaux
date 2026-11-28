@@ -1,0 +1,66 @@
+.quick-add-service-dialog {
+  .quick-service-cards {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .quick-service-card {
+    flex: 1;
+    padding: 12px;
+    text-align: left;
+    background: #fff;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+
+    &:hover {
+      border-color: #93c5fd;
+    }
+
+    &.selected {
+      background: #eff6ff;
+      border-color: var(--primary-color, #1b58f4);
+    }
+
+    .quick-service-card-title {
+      color: #0f172a;
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    .quick-service-card-sub {
+      margin-top: 4px;
+      color: #64748b;
+      font-size: 12px;
+    }
+  }
+
+  .quick-service-field {
+    margin-bottom: 12px;
+  }
+
+  .quick-service-label {
+    margin-bottom: 4px;
+    color: #334155;
+    font-weight: 500;
+    font-size: 13px;
+  }
+
+  .quick-service-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  .quick-service-hint {
+    margin-top: 6px;
+    padding: 8px 10px;
+    color: #475569;
+    font-size: 12px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+  }
+}

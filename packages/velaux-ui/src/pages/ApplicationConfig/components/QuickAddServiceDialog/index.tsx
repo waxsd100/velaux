@@ -5,20 +5,20 @@ import { AiOutlineCheck, AiOutlineSearch, AiOutlineWarning } from 'react-icons/a
 
 import { createApplicationComponent } from '../../../../api/application';
 import { listEnvSecrets, upsertEnvSecret } from '../../../../api/env';
+import PostgresExtensionPicker from '../../../../components/PostgresExtensionPicker';
+import ServiceAddonPicker from '../../../../components/ServiceAddonPicker';
 import i18n from '../../../../i18n';
 import { Translation } from '../../../../components/Translation';
 import { generateSecretValue } from '../../../../utils/dotenv';
 import { locale } from '../../../../utils/locale';
 import {
-  POSTGRES_EXTENSIONS,
+  SERVICE_ADDONS,
   SERVICE_CATALOG,
   buildServicePreset,
   getRequiredSecretKeys,
-  normalizePostgresExtensions,
   previewAutoFillEnvNames,
 } from '../../../../utils/serviceAutofill';
 import type {
-  PostgresExtensionCategory,
   ServiceCatalogItem,
   ServiceCategory,
   ServiceKind,
@@ -36,7 +36,6 @@ type Props = {
 };
 
 type CategoryFilter = 'all' | ServiceCategory;
-type ExtCategoryFilter = 'all' | 'ai_search' | 'geo' | 'queue_api' | 'ops' | 'types';
 
 const SERVICE_CATEGORIES: Array<{ id: CategoryFilter; labelKey: string }> = [
   { id: 'all', labelKey: 'All' },
@@ -44,15 +43,6 @@ const SERVICE_CATEGORIES: Array<{ id: CategoryFilter; labelKey: string }> = [
   { id: 'cache', labelKey: 'Cache & Queue' },
   { id: 'search', labelKey: 'Search & AI' },
   { id: 'storage', labelKey: 'Storage & Dev' },
-];
-
-const PG_EXT_CATEGORIES: Array<{ id: ExtCategoryFilter; labelKey: string; matches: PostgresExtensionCategory[] }> = [
-  { id: 'all', labelKey: 'All', matches: ['ai', 'search', 'geo', 'queue_api', 'ops', 'types'] },
-  { id: 'ai_search', labelKey: 'AI & Search', matches: ['ai', 'search'] },
-  { id: 'geo', labelKey: 'Geospatial', matches: ['geo'] },
-  { id: 'queue_api', labelKey: 'Queue & API', matches: ['queue_api'] },
-  { id: 'ops', labelKey: 'Ops & Analytics', matches: ['ops'] },
-  { id: 'types', labelKey: 'Types & IDs', matches: ['types'] },
 ];
 
 function sanitizeIdentifier(name: string): string {
@@ -98,8 +88,8 @@ const QuickAddServiceDialog: React.FC<Props> = ({
   const [enableAuth, setEnableAuth] = useState<boolean>(false);
 
   const [pgExtensions, setPgExtensions] = useState<string[]>([]);
-  const [pgExtFilter, setPgExtFilter] = useState<ExtCategoryFilter>('all');
   const [enablePgStatStatements, setEnablePgStatStatements] = useState<boolean>(false);
+  const [selectedAddons, setSelectedAddons] = useState<string[]>([]);
 
   const [submitting, setSubmitting] = useState<boolean>(false);
 
@@ -129,6 +119,7 @@ const QuickAddServiceDialog: React.FC<Props> = ({
     setEnableAuth(Boolean(item.alwaysSecret || item.defaultSecretEnabled));
     setDbName(sanitizeIdentifier(appName));
     setUser(item.defaultUser || sanitizeIdentifier(appName));
+    setSelectedAddons([]);
   };
 
   useEffect(() => {
@@ -140,9 +131,9 @@ const QuickAddServiceDialog: React.FC<Props> = ({
     setEnvName(defaultEnv);
     setCategoryFilter('all');
     setSearchQuery('');
-    setPgExtFilter('all');
     setPgExtensions([]);
     setEnablePgStatStatements(false);
+    setSelectedAddons([]);
     applyServiceDefaults('postgres');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, appName, envbinding]);
@@ -181,24 +172,6 @@ const QuickAddServiceDialog: React.FC<Props> = ({
     });
   }, [categoryFilter, searchQuery]);
 
-  const filteredPgExtensions = useMemo(() => {
-    const activeCat = PG_EXT_CATEGORIES.find((c) => c.id === pgExtFilter) || PG_EXT_CATEGORIES[0];
-    return POSTGRES_EXTENSIONS.filter((ext) => activeCat.matches.includes(ext.category));
-  }, [pgExtFilter]);
-
-  const togglePgExtension = (extName: string) => {
-    setPgExtensions((prev) => {
-      if (prev.includes(extName)) {
-        // Also remove any extensions that depend on extName (e.g. unchecking vector removes vectorscale).
-        const dependents = new Set(
-          POSTGRES_EXTENSIONS.filter((e) => e.requires?.includes(extName)).map((e) => e.name)
-        );
-        return prev.filter((name) => name !== extName && !dependents.has(name));
-      }
-      return normalizePostgresExtensions([...prev, extName]);
-    });
-  };
-
   const effectiveAuthEnabled = Boolean(selectedItem.alwaysSecret || (selectedItem.optionalSecret && enableAuth));
   const effectivePvcEnabled = Boolean(selectedItem.alwaysPvc || (selectedItem.optionalPvc && enablePersistence));
   const requiredSecretKeys = useMemo(
@@ -208,6 +181,22 @@ const QuickAddServiceDialog: React.FC<Props> = ({
   const autoFillEnvNames = useMemo(
     () => previewAutoFillEnvNames(kind, effectiveAuthEnabled),
     [kind, effectiveAuthEnabled]
+  );
+
+  const selectedAddonMetas = useMemo(() => {
+    const catalog = SERVICE_ADDONS[kind] || [];
+    const set = new Set(selectedAddons);
+    return catalog.filter((a) => set.has(a.id));
+  }, [kind, selectedAddons]);
+
+  const effectiveImage = useMemo(() => {
+    const switched = selectedAddonMetas.find((a) => a.imageSwitch);
+    return switched?.imageSwitch?.enabled || selectedItem.image;
+  }, [selectedAddonMetas, selectedItem.image]);
+
+  const extraAddonPorts = useMemo(
+    () => selectedAddonMetas.filter((a) => a.extraPort).map((a) => a.extraPort!),
+    [selectedAddonMetas]
   );
 
   const fullComponentName = `${appName}-${(shortName || selectedItem.defaultShortName).trim().toLowerCase()}`;
@@ -269,6 +258,7 @@ const QuickAddServiceDialog: React.FC<Props> = ({
         enableAuth: effectiveAuthEnabled,
         pgExtensions: kind === 'postgres' ? pgExtensions : [],
         enablePgStatStatements: kind === 'postgres' ? enablePgStatStatements : false,
+        addons: kind === 'postgres' ? [] : selectedAddons,
       });
 
       const res = await createApplicationComponent(payload, { appName });
@@ -379,6 +369,11 @@ const QuickAddServiceDialog: React.FC<Props> = ({
                         <Translation>19 Extensions</Translation>
                       </span>
                     )}
+                    {!item.supportsPgExtensions && (SERVICE_ADDONS[item.kind]?.length || 0) > 0 && (
+                      <span className="quick-badge quick-badge-indigo">
+                        {SERVICE_ADDONS[item.kind]!.length} <Translation>Plugins</Translation>
+                      </span>
+                    )}
                     {item.alwaysPvc && <span className="quick-badge">PVC</span>}
                     {item.alwaysSecret && (
                       <span className="quick-badge quick-badge-amber">
@@ -409,7 +404,7 @@ const QuickAddServiceDialog: React.FC<Props> = ({
                   {selectedItem.title} {selectedItem.version}
                 </div>
                 <div className="quick-config-meta">
-                  <code>{selectedItem.image}</code>
+                  <code>{effectiveImage}</code>
                   <span>·</span>
                   <span>
                     Port <code>{selectedItem.primaryPort}</code>
@@ -419,6 +414,12 @@ const QuickAddServiceDialog: React.FC<Props> = ({
                         <code>{selectedItem.secondaryPort.port}</code> ({selectedItem.secondaryPort.label})
                       </>
                     )}
+                    {extraAddonPorts.map((ep) => (
+                      <React.Fragment key={ep.port}>
+                        {' / '}
+                        <code>{ep.port}</code> ({ep.name})
+                      </React.Fragment>
+                    ))}
                   </span>
                 </div>
               </div>
@@ -475,7 +476,14 @@ const QuickAddServiceDialog: React.FC<Props> = ({
                   <Switch
                     size="small"
                     checked={enablePersistence}
-                    onChange={(v) => setEnablePersistence(v)}
+                    onChange={(v) => {
+                      setEnablePersistence(v);
+                      if (kind === 'nats') {
+                        setSelectedAddons((prev) =>
+                          v ? Array.from(new Set([...prev, 'jetstream'])) : prev.filter((id) => id !== 'jetstream')
+                        );
+                      }
+                    }}
                   />
                   <span>
                     <Translation>{selectedItem.pvcToggleLabelKey || 'Enable persistence (PVC)'}</Translation>
@@ -547,87 +555,31 @@ const QuickAddServiceDialog: React.FC<Props> = ({
 
           {/* PostgreSQL 18 multi-extension selector */}
           {selectedItem.supportsPgExtensions && (
-            <div className="quick-pg-ext-section">
-              <div className="quick-pg-ext-header">
-                <div className="quick-pg-ext-title-row">
-                  <span className="quick-pg-ext-title">
-                    <Translation>PostgreSQL 18 Extensions</Translation>
-                  </span>
-                  <code className="quick-pg-ext-ann">wax100.io/postgres-extensions</code>
-                  {pgExtensions.length > 0 && (
-                    <span className="quick-pg-ext-count">
-                      {pgExtensions.length} <Translation>selected</Translation>
-                    </span>
-                  )}
-                </div>
-                {pgExtensions.length > 0 && (
-                  <button
-                    type="button"
-                    className="quick-link-btn"
-                    onClick={() => setPgExtensions([])}
-                  >
-                    <Translation>Clear</Translation>
-                  </button>
-                )}
-              </div>
+            <div style={{ marginTop: 4, marginBottom: 12 }}>
+              <PostgresExtensionPicker
+                selectedExtensions={pgExtensions}
+                onChangeExtensions={setPgExtensions}
+                enablePgStatStatements={enablePgStatStatements}
+                onChangePgStatStatements={setEnablePgStatStatements}
+                maxGridHeight={210}
+              />
+            </div>
+          )}
 
-              <div className="quick-pg-ext-tabs">
-                {PG_EXT_CATEGORIES.map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    className={`quick-ext-tab ${pgExtFilter === cat.id ? 'active' : ''}`}
-                    onClick={() => setPgExtFilter(cat.id)}
-                  >
-                    <Translation>{cat.labelKey}</Translation>
-                  </button>
-                ))}
-              </div>
-
-              <div className="quick-pg-ext-grid">
-                {filteredPgExtensions.map((ext) => {
-                  const checked = pgExtensions.includes(ext.name);
-                  return (
-                    <button
-                      key={ext.name}
-                      type="button"
-                      className={`quick-pg-ext-chip ${checked ? 'selected' : ''}`}
-                      onClick={() => togglePgExtension(ext.name)}
-                    >
-                      <span className={`quick-ext-checkbox ${checked ? 'checked' : ''}`}>
-                        {checked && <AiOutlineCheck />}
-                      </span>
-                      <div className="quick-ext-info">
-                        <div className="quick-ext-name-row">
-                          <code className="quick-ext-name">{ext.name}</code>
-                          {ext.badge && <span className="quick-ext-badge">{ext.badge}</span>}
-                        </div>
-                        <div className="quick-ext-desc">
-                          <Translation>{ext.summaryKey}</Translation>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="quick-pg-ext-footer">
-                <label className="quick-toggle-chip">
-                  <Switch
-                    size="small"
-                    checked={enablePgStatStatements}
-                    onChange={(v) => setEnablePgStatStatements(v)}
-                  />
-                  <span>
-                    <Translation>Enable pg_stat_statements (query performance monitoring)</Translation>
-                  </span>
-                </label>
-                <div className="quick-pg-contrib-note">
-                  <Translation>Built-in contrib extensions ready without annotations:</Translation>{' '}
-                  <code>pg_trgm</code>, <code>pgcrypto</code>, <code>citext</code>, <code>hstore</code>,{' '}
-                  <code>uuid-ossp</code>, <code>ltree</code>
-                </div>
-              </div>
+          {/* Built-in plugins / modules / options for MySQL, MariaDB, Redis, Valkey, MongoDB, RabbitMQ, Meilisearch, NATS */}
+          {!selectedItem.supportsPgExtensions && (SERVICE_ADDONS[kind]?.length || 0) > 0 && (
+            <div style={{ marginTop: 4, marginBottom: 12 }}>
+              <ServiceAddonPicker
+                kind={kind}
+                selectedAddons={selectedAddons}
+                onChangeAddons={(next) => {
+                  setSelectedAddons(next);
+                  if (kind === 'nats') {
+                    setEnablePersistence(next.includes('jetstream'));
+                  }
+                }}
+                maxGridHeight={210}
+              />
             </div>
           )}
 
@@ -644,6 +596,11 @@ const QuickAddServiceDialog: React.FC<Props> = ({
                     {`${selectedItem.secondaryPort.label}: ${fullComponentName}:${selectedItem.secondaryPort.port}`}
                   </code>
                 )}
+                {extraAddonPorts.map((ep) => (
+                  <code key={ep.port} className="quick-preview-secondary">
+                    {`${ep.name}: ${fullComponentName}:${ep.port}`}
+                  </code>
+                ))}
               </span>
             </div>
             {requiredSecretKeys.length > 0 && (
@@ -679,6 +636,20 @@ const QuickAddServiceDialog: React.FC<Props> = ({
                 <span className="quick-preview-val">
                   <code>{`wax100.io/postgres-extensions: "${pgExtensions.join(',')}"`}</code>
                 </span>
+              </div>
+            )}
+            {kind !== 'postgres' && selectedAddonMetas.length > 0 && (
+              <div className="quick-preview-row">
+                <span className="quick-preview-label">
+                  <Translation>Selected Extensions</Translation>
+                </span>
+                <div className="quick-preview-envs">
+                  {selectedAddonMetas.map((addon) => (
+                    <code key={addon.id} className="quick-env-pill">
+                      {addon.name}
+                    </code>
+                  ))}
+                </div>
               </div>
             )}
           </div>

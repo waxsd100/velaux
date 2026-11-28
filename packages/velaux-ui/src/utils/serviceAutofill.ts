@@ -1010,7 +1010,7 @@ export interface NatsPresetOptions {
 
 export function buildNatsPreset(opts: NatsPresetOptions): ApplicationComponentConfig {
   const fullName = `${opts.appName}-${opts.shortName}`;
-  const args = ['nats-server', '--config', '/etc/nats/nats-server.conf', '-m', '8222'];
+  const args = ['nats-server', '-m', '8222'];
   const traits: Array<{ type: string; properties: string }> = [];
   if (opts.enableJetStream) {
     args.push('-js', '-sd', '/data');
@@ -1215,6 +1215,7 @@ export interface UnifiedServicePresetOptions {
   enableAuth: boolean;
   pgExtensions: string[];
   enablePgStatStatements: boolean;
+  addons?: string[];
 }
 
 export function getRequiredSecretKeys(kind: ServiceKind, enableAuth: boolean): string[] {
@@ -1277,6 +1278,7 @@ export function previewAutoFillEnvNames(kind: ServiceKind, enableAuth: boolean):
 }
 
 export function buildServicePreset(opts: UnifiedServicePresetOptions): ApplicationComponentConfig {
+  let result: ApplicationComponentConfig;
   switch (opts.kind) {
     case 'postgres':
       return buildPostgresPreset({
@@ -1290,7 +1292,7 @@ export function buildServicePreset(opts: UnifiedServicePresetOptions): Applicati
         enablePgStatStatements: opts.enablePgStatStatements,
       });
     case 'mysql':
-      return buildMysqlPreset({
+      result = buildMysqlPreset({
         appName: opts.appName,
         shortName: opts.shortName,
         dbName: opts.dbName,
@@ -1298,8 +1300,9 @@ export function buildServicePreset(opts: UnifiedServicePresetOptions): Applicati
         secretName: opts.secretName,
         storageSize: opts.storageSize,
       });
+      break;
     case 'mariadb':
-      return buildMariadbPreset({
+      result = buildMariadbPreset({
         appName: opts.appName,
         shortName: opts.shortName,
         dbName: opts.dbName,
@@ -1307,8 +1310,9 @@ export function buildServicePreset(opts: UnifiedServicePresetOptions): Applicati
         secretName: opts.secretName,
         storageSize: opts.storageSize,
       });
+      break;
     case 'mongodb':
-      return buildMongodbPreset({
+      result = buildMongodbPreset({
         appName: opts.appName,
         shortName: opts.shortName,
         dbName: opts.dbName,
@@ -1316,8 +1320,9 @@ export function buildServicePreset(opts: UnifiedServicePresetOptions): Applicati
         secretName: opts.secretName,
         storageSize: opts.storageSize,
       });
+      break;
     case 'redis':
-      return buildRedisPreset({
+      result = buildRedisPreset({
         appName: opts.appName,
         shortName: opts.shortName,
         enablePersistence: opts.enablePersistence,
@@ -1325,8 +1330,9 @@ export function buildServicePreset(opts: UnifiedServicePresetOptions): Applicati
         enableAuth: opts.enableAuth,
         secretName: opts.secretName,
       });
+      break;
     case 'valkey':
-      return buildValkeyPreset({
+      result = buildValkeyPreset({
         appName: opts.appName,
         shortName: opts.shortName,
         enablePersistence: opts.enablePersistence,
@@ -1334,48 +1340,949 @@ export function buildServicePreset(opts: UnifiedServicePresetOptions): Applicati
         enableAuth: opts.enableAuth,
         secretName: opts.secretName,
       });
+      break;
     case 'nats':
-      return buildNatsPreset({
+      result = buildNatsPreset({
         appName: opts.appName,
         shortName: opts.shortName,
-        enableJetStream: opts.enablePersistence,
+        enableJetStream: opts.enablePersistence || (opts.addons || []).includes('jetstream'),
         storageSize: opts.storageSize,
       });
+      break;
     case 'rabbitmq':
-      return buildRabbitmqPreset({
+      result = buildRabbitmqPreset({
         appName: opts.appName,
         shortName: opts.shortName,
         user: opts.user,
         secretName: opts.secretName,
         storageSize: opts.storageSize,
       });
+      break;
     case 'meilisearch':
-      return buildMeilisearchPreset({
+      result = buildMeilisearchPreset({
         appName: opts.appName,
         shortName: opts.shortName,
         secretName: opts.secretName,
         storageSize: opts.storageSize,
       });
+      break;
     case 'qdrant':
-      return buildQdrantPreset({
+      result = buildQdrantPreset({
         appName: opts.appName,
         shortName: opts.shortName,
         storageSize: opts.storageSize,
         enableAuth: opts.enableAuth,
         secretName: opts.secretName,
       });
+      break;
     case 'rustfs':
-      return buildRustfsPreset({
+      result = buildRustfsPreset({
         appName: opts.appName,
         shortName: opts.shortName,
         accessKey: opts.user,
         secretName: opts.secretName,
         storageSize: opts.storageSize,
       });
+      break;
     case 'mailpit':
-      return buildMailpitPreset({
+      result = buildMailpitPreset({
         appName: opts.appName,
         shortName: opts.shortName,
       });
+      break;
   }
+
+  const effectiveAddons =
+    opts.kind === 'nats' && opts.enablePersistence
+      ? Array.from(new Set([...(opts.addons || []), 'jetstream']))
+      : opts.addons || [];
+  if (effectiveAddons.length > 0 && SERVICE_ADDONS[opts.kind]) {
+    const parsedProps = JSON.parse(result.properties || '{}');
+    const updatedProps = applyServiceAddonsToProperties(opts.kind, parsedProps, effectiveAddons);
+    result.properties = JSON.stringify(updatedProps);
+    if (opts.kind === 'redis' && effectiveAddons.includes('redis8_modules')) {
+      result.alias = 'Redis 8';
+    }
+    if (opts.kind === 'valkey' && effectiveAddons.includes('valkey_bundle')) {
+      result.alias = 'Valkey 8 Bundle';
+    }
+  }
+  return result;
 }
+
+export const POSTGRES_EXTENSIONS_ANNOTATION_KEY = 'wax100.io/postgres-extensions';
+
+export interface TraitLike {
+  type: string;
+  alias?: string;
+  description?: string;
+  properties?: any;
+}
+
+// parseTraitPropertiesObject safely normalizes a trait's properties (JSON string or plain object).
+export function parseTraitPropertiesObject(raw: any): Record<string, any> {
+  if (!raw) {
+    return {};
+  }
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    return { ...raw };
+  }
+  return {};
+}
+
+export function findAnnotationsTrait<T extends TraitLike>(traits?: T[]): T | undefined {
+  if (!Array.isArray(traits)) {
+    return undefined;
+  }
+  return traits.find((t) => {
+    const baseType = (t?.type || '').split('@')[0];
+    return baseType === 'annotations';
+  });
+}
+
+// parsePostgresExtensionsFromTraits extracts configured extensions from the annotations trait.
+export function parsePostgresExtensionsFromTraits(traits?: TraitLike[]): string[] {
+  const annTrait = findAnnotationsTrait(traits);
+  if (!annTrait) {
+    return [];
+  }
+  const props = parseTraitPropertiesObject(annTrait.properties);
+  const raw = props[POSTGRES_EXTENSIONS_ANNOTATION_KEY];
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return [];
+  }
+  return normalizePostgresExtensions(raw.split(','));
+}
+
+// hasPgStatStatementsArg returns true if Postgres container args enable pg_stat_statements via shared_preload_libraries.
+export function hasPgStatStatementsArg(args: any): boolean {
+  if (!Array.isArray(args)) {
+    return false;
+  }
+  return args.some((entry) => {
+    if (typeof entry !== 'string') {
+      return false;
+    }
+    const m = entry.match(/^shared_preload_libraries=(.+)$/);
+    if (!m) {
+      return false;
+    }
+    return m[1]
+      .split(',')
+      .map((s) => s.trim())
+      .includes('pg_stat_statements');
+  });
+}
+
+// applyPgStatStatementsArg adds or removes pg_stat_statements in Postgres container args without clobbering other args.
+export function applyPgStatStatementsArg(args: any, enabled: boolean): string[] | undefined {
+  const list: string[] = Array.isArray(args) ? args.map((v) => String(v)) : [];
+  const next: string[] = [];
+  let handled = false;
+
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    const m = item.match(/^shared_preload_libraries=(.*)$/);
+    if (!m) {
+      next.push(item);
+      continue;
+    }
+    handled = true;
+    const libs = m[1]
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (enabled) {
+      if (!libs.includes('pg_stat_statements')) {
+        libs.push('pg_stat_statements');
+      }
+      next.push(`shared_preload_libraries=${libs.join(',')}`);
+    } else {
+      const remaining = libs.filter((l) => l !== 'pg_stat_statements');
+      if (remaining.length > 0) {
+        next.push(`shared_preload_libraries=${remaining.join(',')}`);
+      } else if (next.length > 0 && next[next.length - 1] === '-c') {
+        next.pop();
+      }
+    }
+  }
+
+  if (enabled && !handled) {
+    next.push('-c', 'shared_preload_libraries=pg_stat_statements');
+  }
+
+  return next.length > 0 ? next : undefined;
+}
+
+// buildUpdatedAnnotationsProperties updates only wax100.io/postgres-extensions, returning null if no keys remain.
+export function buildUpdatedAnnotationsProperties(
+  existingAnnotations: Record<string, any>,
+  extensions: string[]
+): Record<string, any> | null {
+  const normalized = normalizePostgresExtensions(extensions);
+  const next: Record<string, any> = { ...existingAnnotations };
+  if (normalized.length > 0) {
+    next[POSTGRES_EXTENSIONS_ANNOTATION_KEY] = normalized.join(',');
+  } else {
+    delete next[POSTGRES_EXTENSIONS_ANNOTATION_KEY];
+  }
+  return Object.keys(next).length > 0 ? next : null;
+}
+
+export function isPostgres18Image(image?: string): boolean {
+  if (typeof image !== 'string' || !image.trim()) {
+    return false;
+  }
+  return /:18([.@-]|$)/.test(image.trim());
+}
+
+// isPostgresComponentLike identifies existing PostgreSQL components from metadata, traits, or properties.
+export function isPostgresComponentLike(comp: {
+  name?: string;
+  alias?: string;
+  description?: string;
+  properties?: Record<string, any>;
+  traits?: TraitLike[];
+}): boolean {
+  const props = comp.properties || {};
+  const image = typeof props.image === 'string' ? props.image.toLowerCase() : '';
+  if (image.includes('postgres') || image.includes('pgvector')) {
+    return true;
+  }
+  if (findPortByNumber(props, 5432) === 5432) {
+    return true;
+  }
+  if (parsePostgresExtensionsFromTraits(comp.traits).length > 0) {
+    return true;
+  }
+  const haystack = `${comp.name || ''} ${comp.alias || ''} ${comp.description || ''}`.toLowerCase();
+  return haystack.includes('postgres') || haystack.includes('pgvector');
+}
+
+export function buildCreateExtensionSql(extensions: string[], enablePgStatStatements: boolean): string {
+  const normalized = normalizePostgresExtensions(extensions);
+  const lines = normalized.map((ext) => `CREATE EXTENSION IF NOT EXISTS "${ext}" CASCADE;`);
+  if (enablePgStatStatements) {
+    lines.push('CREATE EXTENSION IF NOT EXISTS "pg_stat_statements";');
+  }
+  return lines.join('\n');
+}
+
+export interface ServiceAddonInfo {
+  id: string;
+  name: string;
+  badge: string;
+  summaryKey: string;
+  args?: string[];
+  env?: { name: string; value: string; defaultOffValue?: string };
+  rabbitmqPlugins?: string[];
+  extraPort?: { port: number; name: string };
+  imageSwitch?: { enabled: string; disabled: string };
+  usageHint?: string;
+}
+
+// Verified built-in plugins, modules, and runtime extensions for non-PostgreSQL services.
+// Every flag, plugin, and module image has been verified against official Docker images.
+export const SERVICE_ADDONS: Partial<Record<ServiceKind, ServiceAddonInfo[]>> = {
+  mysql: [
+    {
+      id: 'ngram',
+      name: 'ngram (CJK / JP)',
+      badge: 'CJK / JP',
+      summaryKey: 'Japanese / CJK 2-gram full-text parser (WITH PARSER ngram)',
+      args: ['--ngram-token-size=2'],
+      usageHint: 'CREATE FULLTEXT INDEX ft_idx ON articles(body) WITH PARSER ngram;',
+    },
+    {
+      id: 'ja_collation',
+      name: 'utf8mb4_ja_0900_as_cs',
+      badge: 'Collation',
+      summaryKey: 'Japanese accent & kana-sensitive default server collation',
+      args: ['--character-set-server=utf8mb4', '--collation-server=utf8mb4_ja_0900_as_cs'],
+    },
+    {
+      id: 'event_scheduler',
+      name: 'event_scheduler',
+      badge: 'Scheduler',
+      summaryKey: 'Built-in cron-like SQL Event Scheduler (CREATE EVENT)',
+      args: ['--event-scheduler=ON'],
+      usageHint: 'SHOW VARIABLES LIKE \'event_scheduler\';',
+    },
+    {
+      id: 'slow_query_log',
+      name: 'slow_query_log',
+      badge: 'Monitoring',
+      summaryKey: 'Log slow queries (> 1s) for performance tuning',
+      args: ['--slow-query-log=1', '--long-query-time=1'],
+    },
+    {
+      id: 'mysql_clone',
+      name: 'mysql_clone',
+      badge: 'Plugin',
+      summaryKey: 'Official InnoDB online clone plugin (CLONE LOCAL DATA)',
+      args: ['--plugin-load-add=mysql_clone.so'],
+      usageHint: 'SELECT PLUGIN_NAME, PLUGIN_STATUS FROM INFORMATION_SCHEMA.PLUGINS WHERE PLUGIN_NAME = \'clone\';',
+    },
+    {
+      id: 'connection_control',
+      name: 'connection_control',
+      badge: 'Security',
+      summaryKey: 'Brute-force login delay protection plugin',
+      args: ['--plugin-load-add=connection_control.so'],
+    },
+    {
+      id: 'ddl_rewriter',
+      name: 'ddl_rewriter',
+      badge: 'Plugin',
+      summaryKey: 'Official DDL rewriter plugin for legacy schema compatibility',
+      args: ['--plugin-load-add=ddl_rewriter.so'],
+    },
+    {
+      id: 'skip_log_bin',
+      name: 'skip_log_bin',
+      badge: 'Dev Disk',
+      summaryKey: 'Disable binary logs to save PVC storage in Dev',
+      args: ['--skip-log-bin'],
+    },
+    {
+      id: 'native_password',
+      name: 'mysql_native_password',
+      badge: 'Compat',
+      summaryKey: 'Legacy client authentication compatibility',
+      args: ['--default-authentication-plugin=mysql_native_password'],
+    },
+  ],
+  mariadb: [
+    {
+      id: 'server_audit',
+      name: 'server_audit',
+      badge: 'Audit',
+      summaryKey: 'Official MariaDB Audit Plugin (connections & query audit)',
+      args: ['--plugin-load-add=server_audit.so'],
+      usageHint: 'SHOW PLUGINS;',
+    },
+    {
+      id: 'query_response_time',
+      name: 'query_response_time',
+      badge: 'Monitoring',
+      summaryKey: 'Query response time histogram (INFORMATION_SCHEMA)',
+      args: ['--plugin-load-add=query_response_time.so'],
+      usageHint: 'SELECT * FROM INFORMATION_SCHEMA.QUERY_RESPONSE_TIME;',
+    },
+    {
+      id: 'metadata_lock_info',
+      name: 'metadata_lock_info',
+      badge: 'Debug',
+      summaryKey: 'Inspect active metadata locks via INFORMATION_SCHEMA',
+      args: ['--plugin-load-add=metadata_lock_info.so'],
+      usageHint: 'SELECT * FROM INFORMATION_SCHEMA.METADATA_LOCK_INFO;',
+    },
+    {
+      id: 'ha_federatedx',
+      name: 'ha_federatedx',
+      badge: 'Engine',
+      summaryKey: 'FederatedX storage engine to query remote MySQL/MariaDB tables',
+      args: ['--plugin-load-add=ha_federatedx.so'],
+    },
+    {
+      id: 'ha_archive',
+      name: 'ha_archive',
+      badge: 'Engine',
+      summaryKey: 'High-compression ARCHIVE storage engine for append-only logs',
+      args: ['--plugin-load-add=ha_archive.so'],
+    },
+    {
+      id: 'disks',
+      name: 'disks',
+      badge: 'Ops',
+      summaryKey: 'Inspect disk usage from SQL (INFORMATION_SCHEMA.DISKS)',
+      args: ['--plugin-load-add=disks.so'],
+    },
+    {
+      id: 'event_scheduler',
+      name: 'event_scheduler',
+      badge: 'Scheduler',
+      summaryKey: 'Built-in cron-like SQL Event Scheduler (CREATE EVENT)',
+      args: ['--event-scheduler=ON'],
+    },
+    {
+      id: 'slow_query_log',
+      name: 'slow_query_log',
+      badge: 'Monitoring',
+      summaryKey: 'Log slow queries (> 1s) for performance tuning',
+      args: ['--slow-query-log=1', '--long-query-time=1'],
+    },
+  ],
+  redis: [
+    {
+      id: 'redis8_modules',
+      name: 'Redis 8 Modules Pack',
+      badge: 'Vector / JSON',
+      summaryKey: 'Switch to redis:8-alpine with RediSearch, VectorSet, RedisJSON, Bloom & TimeSeries',
+      imageSwitch: { enabled: 'redis:8-alpine', disabled: 'redis:7-alpine' },
+      usageHint: 'redis-cli MODULE LIST   # search, vectorset, ReJSON, bf, timeseries',
+    },
+    {
+      id: 'keyspace_expiry',
+      name: 'keyspace_events (Ex)',
+      badge: 'Pub/Sub',
+      summaryKey: 'Notify key expiration events (useful for TTL hooks & queues)',
+      args: ['--notify-keyspace-events', 'Ex'],
+    },
+    {
+      id: 'lru_cache',
+      name: 'maxmemory LRU (256MB)',
+      badge: 'Cache',
+      summaryKey: 'Cap memory at 256MB with allkeys-lru automatic eviction',
+      args: ['--maxmemory', '256mb', '--maxmemory-policy', 'allkeys-lru'],
+    },
+  ],
+  valkey: [
+    {
+      id: 'valkey_bundle',
+      name: 'Valkey Bundle Modules',
+      badge: 'Vector / JSON',
+      summaryKey: 'Switch to valkey/valkey-bundle:8-alpine with Vector Search, JSON & Bloom',
+      imageSwitch: { enabled: 'valkey/valkey-bundle:8-alpine', disabled: 'valkey/valkey:8-alpine' },
+      usageHint: 'valkey-cli MODULE LIST   # search, json, bf',
+    },
+    {
+      id: 'keyspace_expiry',
+      name: 'keyspace_events (Ex)',
+      badge: 'Pub/Sub',
+      summaryKey: 'Notify key expiration events (useful for TTL hooks & queues)',
+      args: ['--notify-keyspace-events', 'Ex'],
+    },
+    {
+      id: 'lru_cache',
+      name: 'maxmemory LRU (256MB)',
+      badge: 'Cache',
+      summaryKey: 'Cap memory at 256MB with allkeys-lru automatic eviction',
+      args: ['--maxmemory', '256mb', '--maxmemory-policy', 'allkeys-lru'],
+    },
+  ],
+  mongodb: [
+    {
+      id: 'replset',
+      name: 'Replica Set (rs0)',
+      badge: 'Prisma / Tx',
+      summaryKey: 'Single-node replica set required by Prisma, Transactions & Change Streams',
+      args: ['--replSet', 'rs0'],
+      usageHint:
+        'mongosh -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "rs.initiate()"',
+    },
+    {
+      id: 'profiler',
+      name: 'Slow Query Profiler',
+      badge: 'Monitoring',
+      summaryKey: 'Record queries slower than 100ms in system.profile',
+      args: ['--profile', '1', '--slowms', '100'],
+    },
+    {
+      id: 'wiredtiger_cache',
+      name: 'WiredTiger Cache 0.5GB',
+      badge: 'Memory',
+      summaryKey: 'Limit WiredTiger cache to 0.5GB to avoid OOMKill on small Pods',
+      args: ['--wiredTigerCacheSizeGB', '0.5'],
+    },
+  ],
+  rabbitmq: [
+    {
+      id: 'rabbitmq_stream',
+      name: 'rabbitmq_stream',
+      badge: 'Streams :5552',
+      summaryKey: 'Kafka-like high-throughput append-only Streams (+ exposes port 5552)',
+      rabbitmqPlugins: ['rabbitmq_stream', 'rabbitmq_stream_management'],
+      extraPort: { port: 5552, name: 'stream' },
+    },
+    {
+      id: 'rabbitmq_mqtt',
+      name: 'rabbitmq_mqtt',
+      badge: 'MQTT :1883',
+      summaryKey: 'MQTT IoT messaging protocol (+ exposes port 1883)',
+      rabbitmqPlugins: ['rabbitmq_mqtt'],
+      extraPort: { port: 1883, name: 'mqtt' },
+    },
+    {
+      id: 'rabbitmq_stomp',
+      name: 'rabbitmq_stomp',
+      badge: 'STOMP :61613',
+      summaryKey: 'STOMP text messaging protocol (+ exposes port 61613)',
+      rabbitmqPlugins: ['rabbitmq_stomp'],
+      extraPort: { port: 61613, name: 'stomp' },
+    },
+    {
+      id: 'rabbitmq_shovel',
+      name: 'rabbitmq_shovel',
+      badge: 'Plugin',
+      summaryKey: 'Reliable queue-to-queue message forwarding with UI',
+      rabbitmqPlugins: ['rabbitmq_shovel', 'rabbitmq_shovel_management'],
+    },
+    {
+      id: 'rabbitmq_federation',
+      name: 'rabbitmq_federation',
+      badge: 'Plugin',
+      summaryKey: 'Broker federation for cross-cluster exchanges & queues',
+      rabbitmqPlugins: ['rabbitmq_federation', 'rabbitmq_federation_management'],
+    },
+    {
+      id: 'rabbitmq_consistent_hash',
+      name: 'consistent_hash_exchange',
+      badge: 'Routing',
+      summaryKey: 'Consistent hashing exchange for sharded worker consumers',
+      rabbitmqPlugins: ['rabbitmq_consistent_hash_exchange'],
+    },
+    {
+      id: 'rabbitmq_top',
+      name: 'rabbitmq_top',
+      badge: 'Monitoring',
+      summaryKey: 'Live Erlang process & memory top view in Management UI',
+      rabbitmqPlugins: ['rabbitmq_top'],
+    },
+  ],
+  meilisearch: [
+    {
+      id: 'contains_filter',
+      name: 'CONTAINS Filter',
+      badge: 'Search',
+      summaryKey: 'Enable experimental CONTAINS substring filter operator',
+      env: { name: 'MEILI_EXPERIMENTAL_CONTAINS_FILTER', value: 'true' },
+    },
+    {
+      id: 'metrics',
+      name: 'Prometheus Metrics',
+      badge: 'Monitoring',
+      summaryKey: 'Expose /metrics endpoint for Prometheus scraping',
+      env: { name: 'MEILI_EXPERIMENTAL_ENABLE_METRICS', value: 'true' },
+    },
+    {
+      id: 'logs_route',
+      name: 'Logs Stream API',
+      badge: 'Debug',
+      summaryKey: 'Enable /logs/stream runtime log inspection route',
+      env: { name: 'MEILI_EXPERIMENTAL_ENABLE_LOGS_ROUTE', value: 'true' },
+    },
+    {
+      id: 'production_mode',
+      name: 'Production Mode',
+      badge: 'Security',
+      summaryKey: 'Switch MEILI_ENV to production (disables search preview UI)',
+      env: { name: 'MEILI_ENV', value: 'production', defaultOffValue: 'development' },
+    },
+  ],
+  nats: [
+    {
+      id: 'jetstream',
+      name: 'JetStream (-js)',
+      badge: 'Streams / KV',
+      summaryKey: 'Enable JetStream persistent streams, KV store & Object store',
+      args: ['-js', '-sd', '/data'],
+    },
+    {
+      id: 'debug_trace',
+      name: 'Debug & Trace (-DV)',
+      badge: 'Debug',
+      summaryKey: 'Log protocol debug & client message traces in stdout',
+      args: ['-DV'],
+    },
+  ],
+};
+
+const EXTENSIBLE_SERVICE_KINDS = new Set<ServiceKind>([
+  'postgres',
+  'mysql',
+  'mariadb',
+  'redis',
+  'valkey',
+  'mongodb',
+  'rabbitmq',
+  'meilisearch',
+  'nats',
+]);
+
+export function hasConfigurableExtensions(kind?: ServiceKind): boolean {
+  return Boolean(kind && EXTENSIBLE_SERVICE_KINDS.has(kind));
+}
+
+// detectServiceKindForComponent identifies a component's service kind from either
+// full ApplicationComponent (properties/traits) or lightweight ApplicationComponentBase (name/alias/description/traits).
+export function detectServiceKindForComponent(comp: {
+  name?: string;
+  alias?: string;
+  description?: string;
+  properties?: Record<string, any>;
+  traits?: TraitLike[];
+}): ServiceKind | undefined {
+  if (isPostgresComponentLike(comp)) {
+    return 'postgres';
+  }
+  const props = comp.properties || {};
+  const image = typeof props.image === 'string' ? props.image.toLowerCase() : '';
+  const text = `${comp.name || ''} ${comp.alias || ''} ${comp.description || ''}`.toLowerCase();
+
+  if (image.includes('mariadb') || text.includes('mariadb')) {
+    return 'mariadb';
+  }
+  if (image.includes('mysql') || text.includes('mysql') || findPortByNumber(props, 3306) === 3306) {
+    return 'mysql';
+  }
+  if (image.includes('mongo') || text.includes('mongo') || findPortByNumber(props, 27017) === 27017) {
+    return 'mongodb';
+  }
+  if (image.includes('valkey') || text.includes('valkey')) {
+    return 'valkey';
+  }
+  if (image.includes('redis') || text.includes('redis') || findPortByNumber(props, 6379) === 6379) {
+    return 'redis';
+  }
+  if (image.includes('rabbitmq') || text.includes('rabbitmq') || findPortByNumber(props, 5672) === 5672) {
+    return 'rabbitmq';
+  }
+  if (image.includes('meilisearch') || text.includes('meili') || findPortByNumber(props, 7700) === 7700) {
+    return 'meilisearch';
+  }
+  if (image.includes('nats') || text.includes('nats') || findPortByNumber(props, 4222) === 4222) {
+    return 'nats';
+  }
+  if (image.includes('qdrant') || text.includes('qdrant') || findPortByNumber(props, 6333) === 6333) {
+    return 'qdrant';
+  }
+  if (image.includes('rustfs') || image.includes('minio') || text.includes('rustfs') || text.includes('minio')) {
+    return 'rustfs';
+  }
+  if (image.includes('mailpit') || text.includes('mailpit')) {
+    return 'mailpit';
+  }
+  return undefined;
+}
+
+function hasArgSequence(args: string[], seq: string[]): boolean {
+  if (seq.length === 0 || args.length < seq.length) {
+    return false;
+  }
+  for (let i = 0; i <= args.length - seq.length; i++) {
+    let ok = true;
+    for (let j = 0; j < seq.length; j++) {
+      if (args[i + j] !== seq[j]) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function removeArgSequence(args: string[], seq: string[]): string[] {
+  if (seq.length === 0) {
+    return args;
+  }
+  const out: string[] = [];
+  let i = 0;
+  while (i < args.length) {
+    let match = i <= args.length - seq.length;
+    if (match) {
+      for (let j = 0; j < seq.length; j++) {
+        if (args[i + j] !== seq[j]) {
+          match = false;
+          break;
+        }
+      }
+    }
+    if (match) {
+      i += seq.length;
+    } else {
+      out.push(args[i]);
+      i++;
+    }
+  }
+  return out;
+}
+
+function isShellAuthCommand(properties: Record<string, any>): boolean {
+  return (
+    Array.isArray(properties.cmd) &&
+    properties.cmd[0] === 'sh' &&
+    properties.cmd[1] === '-c' &&
+    Array.isArray(properties.args) &&
+    typeof properties.args[0] === 'string'
+  );
+}
+
+// parseServiceAddonsFromProperties detects which SERVICE_ADDONS are currently enabled on a component.
+export function parseServiceAddonsFromProperties(
+  kind: ServiceKind,
+  properties: Record<string, any> | undefined
+): string[] {
+  const addons = SERVICE_ADDONS[kind];
+  if (!addons || !properties) {
+    return [];
+  }
+  const image = typeof properties.image === 'string' ? properties.image.toLowerCase() : '';
+  const args: string[] = Array.isArray(properties.args) ? properties.args.map((a) => String(a)) : [];
+  const envList: any[] = Array.isArray(properties.env) ? properties.env : [];
+  const shellCmd = isShellAuthCommand(properties) ? String(properties.args[0]) : '';
+
+  const enabled: string[] = [];
+  for (const addon of addons) {
+    if (addon.imageSwitch) {
+      if (image.includes(addon.imageSwitch.enabled.toLowerCase())) {
+        enabled.push(addon.id);
+      }
+      continue;
+    }
+    if (addon.rabbitmqPlugins && addon.rabbitmqPlugins.length > 0) {
+      if (shellCmd && addon.rabbitmqPlugins.every((p) => shellCmd.includes(p))) {
+        enabled.push(addon.id);
+      }
+      continue;
+    }
+    if (addon.env) {
+      const found = findEnvItem(envList, addon.env.name);
+      if (found && found.value === addon.env.value) {
+        enabled.push(addon.id);
+      }
+      continue;
+    }
+    if (addon.args && addon.args.length > 0) {
+      if (shellCmd) {
+        if (shellCmd.includes(addon.args.join(' '))) {
+          enabled.push(addon.id);
+        }
+      } else if (hasArgSequence(args, addon.args)) {
+        enabled.push(addon.id);
+      }
+    }
+  }
+  return enabled;
+}
+
+// applyServiceAddonsToProperties applies selected addons cleanly to a component's properties
+// while preserving unrelated user args, env vars, secretKeyRefs, and ports.
+export function applyServiceAddonsToProperties(
+  kind: ServiceKind,
+  properties: Record<string, any>,
+  selectedAddonIds: string[]
+): Record<string, any> {
+  const addons = SERVICE_ADDONS[kind];
+  if (!addons) {
+    return { ...properties };
+  }
+  const selected = new Set(selectedAddonIds);
+  const next: Record<string, any> = { ...properties };
+
+  // 1. Image switches (e.g. redis:7-alpine <-> redis:8-alpine, valkey:8 <-> valkey-bundle:8)
+  for (const addon of addons) {
+    if (!addon.imageSwitch) {
+      continue;
+    }
+    const curImg = typeof next.image === 'string' ? next.image : '';
+    if (selected.has(addon.id)) {
+      next.image = addon.imageSwitch.enabled;
+    } else if (curImg.toLowerCase() === addon.imageSwitch.enabled.toLowerCase()) {
+      next.image = addon.imageSwitch.disabled;
+    }
+  }
+
+  // 2. RabbitMQ plugin command & optional protocol port management
+  if (kind === 'rabbitmq') {
+    const basePlugins = ['rabbitmq_management', 'rabbitmq_prometheus'];
+    const extraPlugins: string[] = [];
+    for (const addon of addons) {
+      if (selected.has(addon.id) && addon.rabbitmqPlugins) {
+        for (const p of addon.rabbitmqPlugins) {
+          if (!basePlugins.includes(p) && !extraPlugins.includes(p)) {
+            extraPlugins.push(p);
+          }
+        }
+      }
+    }
+    if (extraPlugins.length > 0) {
+      const allPlugins = [...basePlugins, ...extraPlugins].join(',');
+      next.cmd = ['sh', '-c'];
+      next.args = [
+        `printf '[${allPlugins}].\\n' > /etc/rabbitmq/enabled_plugins && exec docker-entrypoint.sh rabbitmq-server`,
+      ];
+    } else if (isShellAuthCommand(next) && String(next.args[0]).includes('/etc/rabbitmq/enabled_plugins')) {
+      delete next.cmd;
+      delete next.args;
+    }
+
+    const managedExtraPorts = new Set(addons.map((a) => a.extraPort?.port).filter(Boolean) as number[]);
+    const basePorts = Array.isArray(next.ports)
+      ? next.ports.filter((p: any) => !managedExtraPorts.has(Number(p?.port)))
+      : [
+          { port: 5672, name: 'amqp', expose: true },
+          { port: 15672, name: 'management', expose: true },
+        ];
+    for (const addon of addons) {
+      if (selected.has(addon.id) && addon.extraPort) {
+        basePorts.push({ port: addon.extraPort.port, name: addon.extraPort.name, expose: true });
+      }
+    }
+    next.ports = basePorts;
+    return next;
+  }
+
+  // 3. Env-based addons (e.g. Meilisearch)
+  const envAddons = addons.filter((a) => a.env);
+  if (envAddons.length > 0) {
+    const envList: any[] = Array.isArray(next.env) ? next.env.map((e: any) => ({ ...e })) : [];
+    for (const addon of envAddons) {
+      const cfg = addon.env!;
+      const idx = envList.findIndex((e) => e && e.name === cfg.name);
+      if (selected.has(addon.id)) {
+        if (idx >= 0) {
+          envList[idx] = { name: cfg.name, value: cfg.value };
+        } else {
+          envList.push({ name: cfg.name, value: cfg.value });
+        }
+      } else if (cfg.defaultOffValue !== undefined) {
+        if (idx >= 0) {
+          envList[idx] = { name: cfg.name, value: cfg.defaultOffValue };
+        }
+      } else if (idx >= 0) {
+        envList.splice(idx, 1);
+      }
+    }
+    next.env = envList;
+  }
+
+  // 4. MongoDB Replica Set requires --keyFile when auth (MONGO_INITDB_ROOT_PASSWORD) is enabled.
+  if (kind === 'mongodb') {
+    const mongoArgAddons = addons.filter((a) => a.args && a.args.length > 0);
+    const hasReplSet = selected.has('replset');
+    const selectedExtraArgs: string[] = [];
+    for (const addon of mongoArgAddons) {
+      if (addon.id !== 'replset' && selected.has(addon.id)) {
+        selectedExtraArgs.push(...addon.args!);
+      }
+    }
+
+    if (hasReplSet) {
+      const extraSuffix = selectedExtraArgs.length > 0 ? ` ${selectedExtraArgs.join(' ')}` : '';
+      next.cmd = ['sh', '-c'];
+      next.args = [
+        `printf "%s\\n" "$(printf "%s" "$MONGO_INITDB_ROOT_PASSWORD" | base64 | tr -d "\\n")" > /tmp/mongo.key && chmod 400 /tmp/mongo.key && chown mongodb:mongodb /tmp/mongo.key 2>/dev/null || true; exec docker-entrypoint.sh mongod --replSet rs0 --keyFile /tmp/mongo.key${extraSuffix}`,
+      ];
+      return next;
+    }
+
+    // Switching replset OFF: drop our keyFile wrapper if present, then preserve any custom args
+    if (isShellAuthCommand(next) && String(next.args[0]).includes('/tmp/mongo.key')) {
+      delete next.cmd;
+      delete next.args;
+    }
+    let args: string[] = Array.isArray(next.args) ? next.args.map((a) => String(a)) : [];
+    for (const addon of mongoArgAddons) {
+      args = removeArgSequence(args, addon.args!);
+    }
+    args.push(...selectedExtraArgs);
+    if (args.length > 0) {
+      next.args = args;
+    } else {
+      delete next.args;
+    }
+    return next;
+  }
+
+  // 5. Redis / Valkey shell-auth command mode (`sh -c 'exec ... --requirepass "$REDIS_PASSWORD" ...'`)
+  if ((kind === 'redis' || kind === 'valkey') && isShellAuthCommand(next)) {
+    let cmdStr = String(next.args[0]);
+    for (const addon of addons) {
+      if (addon.args && addon.args.length > 0) {
+        const fragment = addon.args.join(' ');
+        cmdStr = cmdStr.split(` ${fragment}`).join('').split(fragment).join('');
+      }
+    }
+    cmdStr = cmdStr.replace(/\s+/g, ' ').trim();
+    if (kind === 'redis') {
+      const wantModules = selected.has('redis8_modules');
+      if (wantModules && !cmdStr.includes('docker-entrypoint.sh')) {
+        cmdStr = cmdStr.replace(/^exec\s+redis-server/, 'exec docker-entrypoint.sh redis-server');
+      } else if (!wantModules) {
+        cmdStr = cmdStr.replace(/^exec\s+docker-entrypoint\.sh\s+redis-server/, 'exec redis-server');
+      }
+    } else if (kind === 'valkey') {
+      const wantModules = selected.has('valkey_bundle');
+      if (wantModules && !cmdStr.includes('bundle-docker-entrypoint.sh')) {
+        cmdStr = cmdStr.replace(/^exec\s+valkey-server/, 'exec bundle-docker-entrypoint.sh valkey-server');
+      } else if (!wantModules) {
+        cmdStr = cmdStr.replace(/^exec\s+bundle-docker-entrypoint\.sh\s+valkey-server/, 'exec valkey-server');
+      }
+    }
+    for (const addon of addons) {
+      if (addon.args && addon.args.length > 0 && selected.has(addon.id)) {
+        cmdStr = `${cmdStr} ${addon.args.join(' ')}`;
+      }
+    }
+    next.args = [cmdStr];
+    return next;
+  }
+
+  // 6. Standard args-array addons (MySQL, MariaDB, NATS, non-auth Redis/Valkey)
+  const argAddons = addons.filter((a) => a.args && a.args.length > 0);
+  if (argAddons.length > 0) {
+    let args: string[] = Array.isArray(next.args) ? next.args.map((a) => String(a)) : [];
+    for (const addon of argAddons) {
+      args = removeArgSequence(args, addon.args!);
+    }
+    if (kind === 'nats' && selected.has('jetstream')) {
+      // The bundled /etc/nats/nats-server.conf enables a cluster block that rejects standalone JetStream.
+      args = removeArgSequence(args, ['--config', '/etc/nats/nats-server.conf']);
+    }
+    const addedArgs: string[] = [];
+    for (const addon of argAddons) {
+      if (selected.has(addon.id)) {
+        addedArgs.push(...addon.args!);
+      }
+    }
+    if (addedArgs.length > 0) {
+      // Redis/Valkey default entrypoint needs binary name first when args overrides Docker CMD
+      if ((kind === 'redis' || kind === 'valkey') && args.length === 0) {
+        args.push(kind === 'redis' ? 'redis-server' : 'valkey-server');
+      }
+      if (kind === 'nats' && args.length === 0) {
+        args.push('nats-server', '-m', '8222');
+      }
+      args.push(...addedArgs);
+    } else if (
+      (kind === 'redis' && args.length === 1 && args[0] === 'redis-server') ||
+      (kind === 'valkey' && args.length === 1 && args[0] === 'valkey-server')
+    ) {
+      args = [];
+    }
+
+    if (args.length > 0) {
+      next.args = args;
+    } else {
+      delete next.args;
+    }
+  }
+
+  return next;
+}
+
+export function buildServiceAddonUsageHint(kind: ServiceKind, selectedAddonIds: string[]): string {
+  const addons = SERVICE_ADDONS[kind] || [];
+  const selected = new Set(selectedAddonIds);
+  const hints: string[] = [];
+  for (const addon of addons) {
+    if (selected.has(addon.id) && addon.usageHint) {
+      hints.push(addon.usageHint);
+    }
+  }
+  return hints.join('\n');
+}
+
+

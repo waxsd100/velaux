@@ -52,6 +52,7 @@ import EditAppDialog from '../ApplicationList/components/EditAppDialog';
 import ComponentDialog from './components/ComponentDialog';
 import ComponentList from './components/ComponentList';
 import QuickAddServiceDialog from './components/QuickAddServiceDialog';
+import ServiceExtensionsDialog from './components/ServiceExtensionsDialog';
 import { dependencyItems } from '../../utils/dependencies';
 import PolicyDialog from './components/PolicyDialog';
 import PolicyList from './components/PolicyList';
@@ -101,6 +102,7 @@ type State = {
   editItem?: ApplicationBase;
   visibleComponent: boolean;
   visibleQuickService: boolean;
+  extComponentName?: string;
   temporaryTraitList: Trait[];
   isEditComponent: boolean;
   componentDefinitions: [];
@@ -815,6 +817,7 @@ class ApplicationConfig extends Component<Props, State> {
                 onDeleteTrait={this.onDeleteTrait}
                 onAddTrait={(name: string) => this.onAddTrait(name, true)}
                 changeTraitStats={this.changeTraitStats}
+                onEditServiceExtensions={(name: string) => this.setState({ extComponentName: name })}
               />
             </Col>
           )}
@@ -977,6 +980,16 @@ class ApplicationConfig extends Component<Props, State> {
           onClose={() => this.setState({ visibleQuickService: false })}
           onOK={() => {
             this.setState({ visibleQuickService: false });
+            this.onLoadApplicationComponents();
+          }}
+        />
+        <ServiceExtensionsDialog
+          visible={Boolean(this.state.extComponentName)}
+          appName={appName}
+          componentName={this.state.extComponentName || ''}
+          onClose={() => this.setState({ extComponentName: undefined })}
+          onOK={() => {
+            this.setState({ extComponentName: undefined });
             this.onLoadApplicationComponents();
           }}
         />

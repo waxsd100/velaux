@@ -1,7 +1,14 @@
 import { Dialog } from '@alifd/next';
 import { TypeLabel } from '../../../../components/TypeLabel';
 import React, { useState } from 'react';
-import { AiOutlineDelete, AiOutlineDown, AiOutlineEdit, AiOutlineLink, AiOutlineRight } from 'react-icons/ai';
+import {
+  AiOutlineAppstoreAdd,
+  AiOutlineDelete,
+  AiOutlineDown,
+  AiOutlineEdit,
+  AiOutlineLink,
+  AiOutlineRight,
+} from 'react-icons/ai';
 import { IoMdAdd } from 'react-icons/io';
 
 import type {
@@ -25,6 +32,12 @@ import i18n from '../../../../i18n';
 import { healthLabels } from '../../../ApplicationList/components/AppStatus/health';
 import { dependencyItems } from '../../../../utils/dependencies';
 import { locale } from '../../../../utils/locale';
+import {
+  detectServiceKindForComponent,
+  hasConfigurableExtensions,
+  parsePostgresExtensionsFromTraits,
+  parseServiceAddonsFromProperties,
+} from '../../../../utils/serviceAutofill';
 import type { ComponentStatusIn } from './model';
 import { componentDependsOn, componentHealth } from './model';
 import './index.less';
@@ -40,6 +53,7 @@ type Props = {
   onAddTrait: (componentName: string) => void;
   onDeleteTrait: (componentName: string, traitName: string) => void;
   changeTraitStats: (isEditTrait: boolean, traitItem: Trait, componentName: string) => void;
+  onEditServiceExtensions?: (componentName: string) => void;
 };
 
 function typeIcon(com: ApplicationComponentBase) {
@@ -170,6 +184,43 @@ const ComponentList = (props: Props) => {
                     )}
                   </span>
                 ))}
+                {!application?.readOnly &&
+                  props.onEditServiceExtensions &&
+                  (() => {
+                    const svcKind = detectServiceKindForComponent(com);
+                    if (!svcKind || !hasConfigurableExtensions(svcKind)) {
+                      return null;
+                    }
+                    const isPg = svcKind === 'postgres';
+                    const activeCount = isPg
+                      ? parsePostgresExtensionsFromTraits(com.traits).length
+                      : detail && detail !== 'loading'
+                      ? parseServiceAddonsFromProperties(svcKind, detail.properties).length
+                      : 0;
+                    return (
+                      <Permission
+                        request={{
+                          resource: `project:${projectName}/application:${appName}/component:${com.name}`,
+                          action: 'update',
+                        }}
+                        project={projectName}
+                      >
+                        <span
+                          className="component-trait pg-ext"
+                          title={
+                            isPg
+                              ? i18n.t('Manage PostgreSQL 18 extensions').toString()
+                              : i18n.t('Manage service extensions & plugins').toString()
+                          }
+                          onClick={() => props.onEditServiceExtensions!(com.name)}
+                        >
+                          <AiOutlineAppstoreAdd />
+                          <Translation>{isPg ? 'PG Extensions' : 'Extensions'}</Translation>
+                          {activeCount > 0 && <span className="pg-ext-pill-count">{activeCount}</span>}
+                        </span>
+                      </Permission>
+                    );
+                  })()}
                 {!application?.readOnly && (
                   <Permission
                     request={{

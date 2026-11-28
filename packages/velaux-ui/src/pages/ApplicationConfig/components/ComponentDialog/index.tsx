@@ -35,12 +35,23 @@ import type {
 import { checkName } from '../../../../utils/common';
 import { locale } from '../../../../utils/locale';
 import { transComponentDefinitions } from '../../../../utils/utils';
-import { detectDatabaseServices, mergeEnvVars } from '../../../../utils/serviceAutofill';
+import {
+  SERVICE_ADDONS,
+  SERVICE_CATALOG,
+  detectDatabaseServices,
+  detectServiceKindForComponent,
+  hasConfigurableExtensions,
+  hasPgStatStatementsArg,
+  mergeEnvVars,
+  parsePostgresExtensionsFromTraits,
+  parseServiceAddonsFromProperties,
+} from '../../../../utils/serviceAutofill';
 import type { DetectedService, EnvVarEntry } from '../../../../utils/serviceAutofill';
+import ServiceExtensionsDialog from '../ServiceExtensionsDialog';
 
 import './index.less';
 import '../ComponentList/index.less';
-import { AiOutlineLink, AiOutlinePlus } from 'react-icons/ai';
+import { AiOutlineAppstoreAdd, AiOutlineLink, AiOutlinePlus } from 'react-icons/ai';
 import type { ComponentDependency } from '@velaux/data';
 import type { DependencyItem } from '../../../../utils/dependencies';
 
@@ -86,6 +97,7 @@ type State = {
   detectedServices: DetectedService[];
   envSecrets: EnvSecretItem[];
   selectedSecretName: string;
+  visibleServiceExtensions: boolean;
 };
 
 @connect()
@@ -104,6 +116,7 @@ class ComponentDialog extends React.Component<Props, State> {
       detectedServices: [],
       envSecrets: [],
       selectedSecretName: '',
+      visibleServiceExtensions: false,
     };
     this.uiSchemaRef = React.createRef();
   }
@@ -654,6 +667,68 @@ class ComponentDialog extends React.Component<Props, State> {
               <Row>
                 <Col span={24}>
                   <If condition={definitionDetail}>
+                    {isEditComponent &&
+                      this.props.appName &&
+                      this.props.componentName &&
+                      (() => {
+                        const currentProps = this.field.getValue('properties') || this.state.editComponent?.properties;
+                        const svcKind = detectServiceKindForComponent({
+                          name: this.props.componentName,
+                          alias: this.state.editComponent?.alias,
+                          description: this.state.editComponent?.description,
+                          properties: currentProps,
+                          traits: this.state.editComponent?.traits,
+                        });
+                        if (!svcKind || !hasConfigurableExtensions(svcKind)) {
+                          return null;
+                        }
+                        const isPg = svcKind === 'postgres';
+                        const catalogMeta = SERVICE_CATALOG.find((c) => c.kind === svcKind);
+                        const activeTags: string[] = isPg
+                          ? [
+                              ...parsePostgresExtensionsFromTraits(this.state.editComponent?.traits),
+                              ...(hasPgStatStatementsArg(currentProps?.args) ? ['pg_stat_statements'] : []),
+                            ]
+                          : parseServiceAddonsFromProperties(svcKind, currentProps).map((id) => {
+                              const meta = (SERVICE_ADDONS[svcKind] || []).find((a) => a.id === id);
+                              return meta ? meta.name : id;
+                            });
+                        return (
+                          <div className="component-pg-ext-bar" style={{ width: '100%' }}>
+                            <div className="component-pg-ext-left">
+                              <span className="component-pg-ext-label">
+                                {isPg ? (
+                                  <Translation>PostgreSQL 18 Extensions</Translation>
+                                ) : (
+                                  <>
+                                    {catalogMeta?.title || svcKind} <Translation>Extensions & Plugins</Translation>
+                                  </>
+                                )}
+                                :
+                              </span>
+                              {activeTags.length === 0 ? (
+                                <span className="component-pg-ext-empty">
+                                  <Translation>None configured</Translation>
+                                </span>
+                              ) : (
+                                activeTags.map((tag) => (
+                                  <span key={tag} className="component-pg-ext-tag">
+                                    {tag}
+                                  </span>
+                                ))
+                              )}
+                            </div>
+                            <Button
+                              size="small"
+                              type="primary"
+                              onClick={() => this.setState({ visibleServiceExtensions: true })}
+                            >
+                              <AiOutlineAppstoreAdd style={{ marginRight: 4 }} />
+                              <Translation>Add / Edit Extensions</Translation>
+                            </Button>
+                          </div>
+                        );
+                      })()}
                     {(this.state.detectedServices.length > 0 || this.state.envSecrets.length > 0) && (
                       <div className="component-autofill-bar" style={{ width: '100%' }}>
                         <span className="component-autofill-label">
@@ -731,6 +806,40 @@ class ComponentDialog extends React.Component<Props, State> {
             </Card>
           </AwaitingType>
         </Form>
+        {isEditComponent && this.props.appName && this.props.componentName && (
+          <ServiceExtensionsDialog
+            visible={this.state.visibleServiceExtensions}
+            appName={this.props.appName}
+            componentName={this.props.componentName}
+            onClose={() => this.setState({ visibleServiceExtensions: false })}
+            onOK={() => {
+              this.setState({ visibleServiceExtensions: false });
+              if (this.props.appName && this.props.componentName) {
+                getApplicationComponent(this.props.appName, this.props.componentName).then(
+                  (res: ApplicationComponent) => {
+                    if (res) {
+                      const current = this.field.getValue('properties');
+                      const mergedProps: Record<string, any> =
+                        current && typeof current === 'object' ? _.cloneDeep(current) : {};
+                      for (const key of ['image', 'cmd', 'args', 'env', 'ports']) {
+                        if (res.properties && res.properties[key] !== undefined) {
+                          mergedProps[key] = res.properties[key];
+                        } else {
+                          delete mergedProps[key];
+                        }
+                      }
+                      this.field.setValue('properties', mergedProps);
+                      this.setState((prev) => ({
+                        editComponent: res,
+                        propertiesVersion: prev.propertiesVersion + 1,
+                      }));
+                    }
+                  }
+                );
+              }
+            }}
+          />
+        )}
       </ModalWithFooter>
     );
   }

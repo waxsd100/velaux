@@ -85,6 +85,40 @@ func (n *env) GetWebServiceRoute() *restful.WebService {
 		Returns(400, "Bad Request", bcode.Bcode{}).
 		Writes(apis.EmptyResponse{}))
 
+	ws.Route(ws.GET("/{envName}/secrets").To(n.listSecrets).
+		Operation("envsecretlist").
+		Doc("list opaque secret metadata in an environment's namespace").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Filter(n.RBACService.CheckPerm("environment", "list")).
+		Param(ws.PathParameter("envName", "identifier of the environment").DataType("string")).
+		Returns(200, "OK", apis.ListEnvSecretsResponse{}).
+		Writes(apis.ListEnvSecretsResponse{}))
+
+	ws.Route(ws.PUT("/{envName}/secrets/{secretName}").To(n.upsertSecret).
+		Operation("envsecretupsert").
+		Doc("create or update an opaque secret in a writable Dev environment namespace").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Filter(n.RBACService.CheckPerm("environment", "update")).
+		Param(ws.PathParameter("envName", "identifier of the environment").DataType("string")).
+		Param(ws.PathParameter("secretName", "name of the secret").DataType("string")).
+		Reads(apis.UpsertEnvSecretRequest{}).
+		Returns(200, "OK", apis.EnvSecretItem{}).
+		Returns(400, "Bad Request", bcode.Bcode{}).
+		Returns(403, "Forbidden", bcode.Bcode{}).
+		Writes(apis.EnvSecretItem{}))
+
+	ws.Route(ws.DELETE("/{envName}/secrets/{secretName}").To(n.deleteSecret).
+		Operation("envsecretdelete").
+		Doc("delete an opaque secret in a writable Dev environment namespace").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Filter(n.RBACService.CheckPerm("environment", "update")).
+		Param(ws.PathParameter("envName", "identifier of the environment").DataType("string")).
+		Param(ws.PathParameter("secretName", "name of the secret").DataType("string")).
+		Returns(200, "OK", apis.EmptyResponse{}).
+		Returns(400, "Bad Request", bcode.Bcode{}).
+		Returns(403, "Forbidden", bcode.Bcode{}).
+		Writes(apis.EmptyResponse{}))
+
 	ws.Filter(authCheckFilter)
 	return ws
 }
@@ -180,6 +214,46 @@ func (n *env) update(req *restful.Request, res *restful.Response) {
 
 	// Write back response data
 	if err := res.WriteEntity(env); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+}
+
+func (n *env) listSecrets(req *restful.Request, res *restful.Response) {
+	secrets, err := n.EnvService.ListEnvSecrets(req.Request.Context(), req.PathParameter("envName"))
+	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := res.WriteEntity(secrets); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+}
+
+func (n *env) upsertSecret(req *restful.Request, res *restful.Response) {
+	var body apis.UpsertEnvSecretRequest
+	if err := req.ReadEntity(&body); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	item, err := n.EnvService.UpsertEnvSecret(req.Request.Context(), req.PathParameter("envName"), req.PathParameter("secretName"), body)
+	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := res.WriteEntity(item); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+}
+
+func (n *env) deleteSecret(req *restful.Request, res *restful.Response) {
+	if err := n.EnvService.DeleteEnvSecret(req.Request.Context(), req.PathParameter("envName"), req.PathParameter("secretName")); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := res.WriteEntity(apis.EmptyResponse{}); err != nil {
 		bcode.ReturnError(req, res, err)
 		return
 	}

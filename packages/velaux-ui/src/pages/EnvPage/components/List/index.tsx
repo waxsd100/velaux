@@ -3,13 +3,15 @@ import { Table, Message, Dialog } from '@alifd/next';
 import { Link } from 'dva/router';
 import React, { Component } from 'react';
 import { RowAction } from '../../../../components/RowAction';
-import { AiOutlineDelete, AiOutlineEdit } from 'react-icons/ai';
+import { AiOutlineDelete, AiOutlineEdit, AiOutlineKey } from 'react-icons/ai';
 
 import { deleteEnv } from '../../../../api/env';
 import { AliasName } from '../../../../components/AliasName';
+import EnvSecretsPanel from '../../../../components/EnvSecretsPanel';
 import { Chip } from '../../../../components/ResourceCard';
 import Permission from '../../../../components/Permission';
 import { Translation } from '../../../../components/Translation';
+import i18n from '../../../../i18n';
 import './index.less';
 import type { Env, NameAlias, Project, LoginUserInfo } from '@velaux/data';
 import { locale } from '../../../../utils/locale';
@@ -22,7 +24,15 @@ type Props = {
   changeISEdit: (param: boolean, record: Env) => void;
 };
 
-class TableList extends Component<Props> {
+type State = {
+  showEnvAppList?: boolean;
+  envName?: string;
+  secretsEnv?: Env;
+};
+
+class TableList extends Component<Props, State> {
+  state: State = {};
+
   onDelete = (record: Env) => {
     deleteEnv({ name: record.name || '' }).then((re) => {
       if (re) {
@@ -37,6 +47,10 @@ class TableList extends Component<Props> {
 
   showEnvAppList = (envName: string) => {
     this.setState({ showEnvAppList: true, envName: envName });
+  };
+
+  openSecrets = (record: Env) => {
+    this.setState({ secretsEnv: record });
   };
 
   getColumns = (): Array<ColumnProps & { key: string }> => {
@@ -112,10 +126,25 @@ class TableList extends Component<Props> {
         key: 'operation',
         title: <Translation>Actions</Translation>,
         dataIndex: 'operation',
-        width: '200px',
+        width: '220px',
         cell: (v: string, i: number, record: Env) => {
           return (
             <div>
+              <Permission
+                request={{
+                  resource: `project:${record.project.name}/environment:${record.name}`,
+                  action: 'list',
+                }}
+                project={record.project.name}
+              >
+                <RowAction
+                  icon={<AiOutlineKey />}
+                  label="Secrets"
+                  onClick={() => {
+                    this.openSecrets(record);
+                  }}
+                />
+              </Permission>
               <Permission
                 request={{
                   resource: `project:${record.project.name}/environment:${record.name}`,
@@ -164,7 +193,18 @@ class TableList extends Component<Props> {
   render() {
     const { Column } = Table;
     const columns = this.getColumns();
-    const { list } = this.props;
+    const { list, userInfo } = this.props;
+    const { secretsEnv } = this.state;
+    const canUpdateSecrets = secretsEnv
+      ? checkPermission(
+          {
+            resource: `project:${secretsEnv.project.name}/environment:${secretsEnv.name}`,
+            action: 'update',
+          },
+          secretsEnv.project.name,
+          userInfo
+        )
+      : false;
     return (
       <div className="table-env-list margin-top-20">
         <Table
@@ -179,6 +219,21 @@ class TableList extends Component<Props> {
             <Column {...col} key={col.key} align={'left'} />
           ))}
         </Table>
+        <Dialog
+          visible={Boolean(secretsEnv)}
+          title={
+            secretsEnv
+              ? `${i18n.t('Secrets').toString()} — ${secretsEnv.alias || secretsEnv.name}`
+              : i18n.t('Secrets').toString()
+          }
+          footer={false}
+          onCancel={() => this.setState({ secretsEnv: undefined })}
+          onClose={() => this.setState({ secretsEnv: undefined })}
+          locale={locale().Dialog}
+          style={{ width: 820 }}
+        >
+          {secretsEnv && <EnvSecretsPanel envName={secretsEnv.name} readOnly={!canUpdateSecrets} />}
+        </Dialog>
       </div>
     );
   }

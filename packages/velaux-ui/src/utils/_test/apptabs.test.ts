@@ -55,6 +55,7 @@ describe('environmentViews', () => {
     expect(active(`${base}/status`)).to.deep.equal(['resources']);
     expect(active(`${base}/status/overview`)).to.deep.equal(['overview']);
     expect(active(`${base}/status/graph`)).to.deep.equal(['graph']);
+    expect(active(`${base}/secrets`)).to.deep.equal(['secrets']);
     expect(active(`${base}/workflow/records/run-1`)).to.deep.equal(['workflow']);
     expect(active(`${base}/yaml`)).to.deep.equal(['yaml']);
   });

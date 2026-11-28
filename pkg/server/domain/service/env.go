@@ -49,6 +49,9 @@ type EnvService interface {
 	DeleteEnv(ctx context.Context, envName string) error
 	CreateEnv(ctx context.Context, req apisv1.CreateEnvRequest) (*apisv1.Env, error)
 	UpdateEnv(ctx context.Context, envName string, req apisv1.UpdateEnvRequest) (*apisv1.Env, error)
+	ListEnvSecrets(ctx context.Context, envName string) (*apisv1.ListEnvSecretsResponse, error)
+	UpsertEnvSecret(ctx context.Context, envName, secretName string, req apisv1.UpsertEnvSecretRequest) (*apisv1.EnvSecretItem, error)
+	DeleteEnvSecret(ctx context.Context, envName, secretName string) error
 }
 
 type envServiceImpl struct {

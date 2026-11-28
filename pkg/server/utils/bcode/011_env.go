@@ -36,3 +36,12 @@ var ErrEnvTargetConflict = NewBcode(400, 11006, "in one project, one target can 
 
 // ErrEnvTargetNotAllowDelete means can not remove existing targets from this environment, because there are applications deployed.
 var ErrEnvTargetNotAllowDelete = NewBcode(400, 11007, "target can not be deleted, because there are applications deployed.")
+
+// ErrEnvSecretInvalidName indicates the secret name is not a valid DNS-1123 subdomain.
+var ErrEnvSecretInvalidName = NewBcode(400, 11008, "invalid secret name: must be a lowercase DNS-1123 subdomain")
+
+// ErrEnvSecretInvalidData indicates the secret has no keys or an invalid key name.
+var ErrEnvSecretInvalidData = NewBcode(400, 11009, "invalid secret data: at least one valid key is required")
+
+// ErrEnvSecretReadOnly indicates the environment's namespace is not a writable Dev namespace or the secret is not Opaque.
+var ErrEnvSecretReadOnly = NewBcode(403, 11010, "secrets can only be managed in writable Dev namespaces")

@@ -13,6 +13,7 @@ import ApplicationEnvRoute from '../../pages/ApplicationEnvRoute';
 import ApplicationInstanceList from '../../pages/ApplicationInstanceList';
 import Application from '../../pages/ApplicationList';
 import ApplicationLog from '../../pages/ApplicationLog';
+import ApplicationSecrets from '../../pages/ApplicationSecrets';
 import ApplicationYaml from '../../pages/ApplicationYaml';
 import ApplicationEnvironments from '../../pages/ApplicationEnvironments';
 import ApplicationRevisionList from '../../pages/ApplicationRevisionList';
@@ -220,6 +221,17 @@ export default function Router() {
           return (
             <ApplicationLayout {...props}>
               <ApplicationLog {...props} />
+            </ApplicationLayout>
+          );
+        }}
+      />
+      <Route
+        exact
+        path="/applications/:appName/envbinding/:envName/secrets"
+        render={(props: any) => {
+          return (
+            <ApplicationLayout {...props}>
+              <ApplicationSecrets {...props} />
             </ApplicationLayout>
           );
         }}

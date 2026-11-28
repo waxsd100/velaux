@@ -62,3 +62,61 @@ export function deleteEnvSecret(envName: string, secretName: string) {
   const url = base + `${envURL}/${encodeURIComponent(envName)}/secrets/${encodeURIComponent(secretName)}`;
   return rdelete(url, {});
 }
+
+export type EnvResourceActionType =
+  | 'restart-pod'
+  | 'rollout-restart'
+  | 'scale'
+  | 'trigger-cronjob'
+  | 'suspend'
+  | 'resume'
+  | 'rerun-job'
+  | 'delete-job';
+
+export interface EnvResourceEventItem {
+  type: string;
+  reason: string;
+  message: string;
+  count: number;
+  source?: string;
+  firstTimestamp?: string;
+  lastTimestamp?: string;
+}
+
+export interface ListEnvResourceEventsResponse {
+  events: EnvResourceEventItem[];
+  namespace: string;
+  writable: boolean;
+}
+
+export interface EnvResourceActionRequest {
+  kind: string;
+  name: string;
+  action: EnvResourceActionType;
+  replicas?: number;
+}
+
+export interface EnvResourceActionResponse {
+  kind: string;
+  name: string;
+  action: string;
+  createdResource?: string;
+  message: string;
+}
+
+export function listEnvResourceEvents(
+  envName: string,
+  params?: { kind?: string; name?: string },
+  silent?: boolean
+): Promise<ListEnvResourceEventsResponse | undefined> {
+  const url = base + `${envURL}/${encodeURIComponent(envName)}/resource_events`;
+  return get(url, { params: params || {}, customError: Boolean(silent) });
+}
+
+export function performEnvResourceAction(
+  envName: string,
+  params: EnvResourceActionRequest
+): Promise<EnvResourceActionResponse | undefined> {
+  const url = base + `${envURL}/${encodeURIComponent(envName)}/resource_actions`;
+  return post(url, params);
+}

@@ -52,6 +52,8 @@ type EnvService interface {
 	ListEnvSecrets(ctx context.Context, envName string) (*apisv1.ListEnvSecretsResponse, error)
 	UpsertEnvSecret(ctx context.Context, envName, secretName string, req apisv1.UpsertEnvSecretRequest) (*apisv1.EnvSecretItem, error)
 	DeleteEnvSecret(ctx context.Context, envName, secretName string) error
+	ListEnvResourceEvents(ctx context.Context, envName, kind, name string) (*apisv1.ListEnvResourceEventsResponse, error)
+	PerformEnvResourceAction(ctx context.Context, envName string, req apisv1.EnvResourceActionRequest) (*apisv1.EnvResourceActionResponse, error)
 }
 
 type envServiceImpl struct {

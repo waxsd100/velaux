@@ -274,6 +274,51 @@ describe('serviceAutofill', () => {
     ]);
   });
 
+  it('extracts secret references from volumeMounts.secret and storage/volumes traits', () => {
+    const refs = extractSecretRefs([
+      {
+        name: 'api-server',
+        properties: {
+          volumeMounts: {
+            secret: [
+              {
+                name: 'tls-vol',
+                secretName: 'api-tls-secret',
+                items: [{ key: 'tls.crt', path: 'tls.crt' }],
+              },
+            ],
+          },
+        },
+        traits: [
+          {
+            type: 'storage',
+            properties: JSON.stringify({
+              secret: [
+                {
+                  name: 'oauth-client-secret',
+                  mountToEnv: { envName: 'OAUTH_SECRET', secretKey: 'CLIENT_SECRET' },
+                },
+              ],
+            }),
+          },
+        ],
+      },
+    ]);
+
+    expect(refs).to.deep.equal([
+      {
+        secretName: 'api-tls-secret',
+        keys: ['tls.crt'],
+        components: ['api-server'],
+      },
+      {
+        secretName: 'oauth-client-secret',
+        keys: ['CLIENT_SECRET'],
+        components: ['api-server'],
+      },
+    ]);
+  });
+
   it('merges env vars without overwriting existing keys', () => {
     const existing = [{ name: 'PGDATABASE', value: 'custom_db' }];
     const { merged, addedCount } = mergeEnvVars(existing, [

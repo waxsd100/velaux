@@ -5,9 +5,11 @@ import querystring from 'query-string';
 import React from 'react';
 
 import { deployApplication } from '../../api/application';
+import { listEnvResourceEvents } from '../../api/env';
 import { notifyDeployed } from '../../utils/deploy';
 import { listApplicationPods, listCloudResources } from '../../api/observation';
 import { If } from '../../components/If';
+import { confirmAndRunResourceAction } from '../../components/ResourceActions';
 import StatusShow from '../../components/StatusShow';
 import { Translation } from '../../components/Translation';
 import i18n from '../../i18n';
@@ -18,6 +20,7 @@ import type {
   ApplicationStatus,
   EnvBinding,
   PodBase,
+  ResourceTreeNode,
   CloudResource,
   Configuration,
   Target,
@@ -27,6 +30,8 @@ import { momentDate } from '../../utils/common';
 import type { APIError } from '../../utils/errors';
 import { handleError } from '../../utils/errors';
 import { locale } from '../../utils/locale';
+import { checkPermission } from '../../utils/permission';
+import { ShowResource } from '../ApplicationStatus/components/ApplicationGraph/resource-show';
 
 import Header from './components/Header';
 import PodDetail from './components/PodDetail';
@@ -58,6 +63,9 @@ type State = {
   cloudInstance?: CloudInstance[];
   showStatus: boolean;
   deployLoading: boolean;
+  envWritable: boolean;
+  inspectPod?: ResourceTreeNode;
+  inspectTab: 'yaml' | 'events';
 };
 
 type CloudInstance = {
@@ -83,11 +91,14 @@ class ApplicationInstanceList extends React.Component<Props, State> {
       openRowKeys: [],
       showStatus: false,
       deployLoading: false,
+      envWritable: false,
+      inspectTab: 'yaml',
     };
   }
 
   componentDidMount() {
     this.loadApplicationStatus();
+    this.loadEnvWritability(this.props.match.params.envName);
 
     const query = querystring.parse(location.search);
     if (query && query.pod) {
@@ -100,9 +111,20 @@ class ApplicationInstanceList extends React.Component<Props, State> {
     if (params.envName !== this.state.envName) {
       this.setState({ envName: params.envName }, () => {
         this.loadApplicationStatus();
+        this.loadEnvWritability(params.envName);
       });
     }
   }
+
+  loadEnvWritability = (envName?: string) => {
+    if (!envName) {
+      this.setState({ envWritable: false });
+      return;
+    }
+    listEnvResourceEvents(envName, undefined, true).then((res) => {
+      this.setState({ envWritable: Boolean(res?.writable) });
+    });
+  };
 
   loadApplicationStatus = async () => {
     const {
@@ -336,6 +358,80 @@ class ApplicationInstanceList extends React.Component<Props, State> {
           );
         },
       },
+      {
+        key: 'actions',
+        title: <Translation>Actions</Translation>,
+        dataIndex: 'metadata.name',
+        cell: (_v: string, _index: number, record: PodBase) => {
+          const {
+            params: { appName, envName },
+          } = this.props.match;
+          const projectName = applicationDetail?.project?.name || '';
+          const canUpdate = checkPermission(
+            { resource: `project:${projectName}/environment:${envName}`, action: 'update' },
+            projectName,
+            this.props.userInfo
+          );
+          const canRestart = Boolean(this.state.envWritable && canUpdate && !applicationDetail?.readOnly);
+          const toPodNode = (): ResourceTreeNode => ({
+            name: record.metadata.name,
+            namespace: record.metadata.namespace,
+            kind: 'Pod',
+            apiVersion: 'v1',
+            cluster: record.cluster,
+          });
+          return (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+              <Link to={`/applications/${appName}/envbinding/${envName}/logs?pod=${record.metadata.name}`}>
+                <Button text type="primary" size="small">
+                  <Translation>View Logs</Translation>
+                </Button>
+              </Link>
+              <Button
+                text
+                type="primary"
+                size="small"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  this.setState({ inspectPod: toPodNode(), inspectTab: 'yaml' });
+                }}
+              >
+                YAML
+              </Button>
+              <Button
+                text
+                type="primary"
+                size="small"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  this.setState({ inspectPod: toPodNode(), inspectTab: 'events' });
+                }}
+              >
+                <Translation>Events</Translation>
+              </Button>
+              {canRestart && (
+                <Button
+                  text
+                  type="primary"
+                  size="small"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    confirmAndRunResourceAction({
+                      envName,
+                      kind: 'Pod',
+                      name: record.metadata.name,
+                      action: 'restart-pod',
+                      onSuccess: () => this.loadApplicationStatus(),
+                    });
+                  }}
+                >
+                  <Translation>Restart Pod</Translation>
+                </Button>
+              )}
+            </div>
+          );
+        },
+      },
     ];
   };
 
@@ -442,7 +538,8 @@ class ApplicationInstanceList extends React.Component<Props, State> {
 
   render() {
     const { applicationStatus, applicationDetail, components, userInfo } = this.props;
-    const { podList, loading, showStatus, cloudInstance, deployLoading } = this.state;
+    const { podList, loading, showStatus, cloudInstance, deployLoading, inspectPod, inspectTab, envWritable } =
+      this.state;
     const columns = this.getColumns();
     const envbinding = this.getEnvbindingByName();
     const expandedRowRender = (record: PodBase) => {
@@ -461,6 +558,16 @@ class ApplicationInstanceList extends React.Component<Props, State> {
     const {
       params: { envName, appName },
     } = this.props.match;
+    const projectName = applicationDetail?.project?.name || '';
+    const canOperatePod = Boolean(
+      envWritable &&
+        !applicationDetail?.readOnly &&
+        checkPermission(
+          { resource: `project:${projectName}/environment:${envName}`, action: 'update' },
+          projectName,
+          userInfo
+        )
+    );
 
     const cloudComponents = components?.filter((c) => c.workloadType?.type == 'configurations.terraform.core.oam.dev');
     const showCloudInstance = cloudComponents?.length && cloudComponents?.length > 0;
@@ -598,6 +705,18 @@ class ApplicationInstanceList extends React.Component<Props, State> {
             onClose={this.onStatusClose}
           />
         </If>
+        {inspectPod && (
+          <ShowResource
+            project={projectName}
+            appName={appName}
+            envName={envName}
+            readOnly={!canOperatePod}
+            initialTab={inspectTab}
+            resource={inspectPod}
+            onActionSuccess={() => this.loadApplicationStatus()}
+            onClose={() => this.setState({ inspectPod: undefined })}
+          />
+        )}
       </div>
     );
   }

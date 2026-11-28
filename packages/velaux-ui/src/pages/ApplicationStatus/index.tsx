@@ -4,9 +4,17 @@ import { Link, routerRedux } from 'dva/router';
 import React from 'react';
 
 import { deployApplication } from '../../api/application';
+import { listEnvResourceEvents } from '../../api/env';
+import type { EnvResourceActionType } from '../../api/env';
 import { notifyDeployed } from '../../utils/deploy';
 import { listEnvResourceTree, listApplicationServiceAppliedResources } from '../../api/observation';
 import { If } from '../../components/If';
+import {
+  ScaleReplicasDialog,
+  confirmAndRunResourceAction,
+  getResourceActionsForKind,
+} from '../../components/ResourceActions';
+import type { ScaleTarget } from '../../components/ResourceActions';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusDetails } from '../../components/StatusDetails';
 import { Translation } from '../../components/Translation';
@@ -20,6 +28,7 @@ import type {
   ComponentStatus,
   ApplicationDeployResponse,
   AppliedResource,
+  ResourceTreeNode,
   Target,
   LoginUserInfo,
 } from '@velaux/data';
@@ -33,6 +42,7 @@ import Header from '../ApplicationInstanceList/components/Header';
 
 import './index.less';
 import ApplicationGraph from './components/ApplicationGraph';
+import { ShowResource } from './components/ApplicationGraph/resource-show';
 import SourceStatusList from './components/SourceStatusList';
 import Reconciliation from './components/Reconciliation';
 import { AiOutlineQuestionCircle } from 'react-icons/ai';
@@ -91,6 +101,10 @@ type State = {
   endpointLoading: boolean;
   envName: string;
   mode: 'overview' | 'resource-graph' | 'application-graph' | string;
+  envWritable: boolean;
+  inspectResource?: ResourceTreeNode;
+  inspectTab: 'yaml' | 'events';
+  scaleTarget?: ScaleTarget;
 };
 
 @connect((store: any) => {
@@ -107,11 +121,14 @@ class ApplicationStatusPage extends React.Component<Props, State> {
       envName: '',
       mode: statusMode(props.match.params.view),
       resources: [],
+      envWritable: false,
+      inspectTab: 'yaml',
     };
   }
 
   componentDidMount() {
     this.loadApplicationStatus();
+    this.loadEnvWritability(this.props.match.params.envName);
     this.refreshTimer = setInterval(() => {
       if (document.visibilityState === 'visible') {
         this.loadApplicationStatus(true);
@@ -136,6 +153,7 @@ class ApplicationStatusPage extends React.Component<Props, State> {
     if (params.envName !== this.state.envName) {
       this.setState({ envName: params.envName }, () => {
         this.loadApplicationStatus();
+        this.loadEnvWritability(params.envName);
       });
       return;
     }
@@ -143,6 +161,16 @@ class ApplicationStatusPage extends React.Component<Props, State> {
       this.loadApplicationStatus();
     }
   }
+
+  loadEnvWritability = (envName?: string) => {
+    if (!envName) {
+      this.setState({ envWritable: false });
+      return;
+    }
+    listEnvResourceEvents(envName, undefined, true).then((res) => {
+      this.setState({ envWritable: Boolean(res?.writable) });
+    });
+  };
 
   // loadApplicationStatus loads the env's status and resources; a silent load,
   // the periodic refresh, keeps the page as it is while it runs.
@@ -527,7 +555,7 @@ class ApplicationStatusPage extends React.Component<Props, State> {
                       <Table.Column
                         dataIndex="cluster"
                         title={<Translation>Cluster</Translation>}
-                        width="200px"
+                        width="160px"
                         cell={(v: string) => {
                           let clusterName = v;
                           if (!clusterName) {
@@ -545,7 +573,7 @@ class ApplicationStatusPage extends React.Component<Props, State> {
                           return <span>{clusterName}</span>;
                         }}
                       />
-                      <Table.Column width="200px" dataIndex="kind" title={<Translation>Kind</Translation>} />
+                      <Table.Column width="160px" dataIndex="kind" title={<Translation>Kind</Translation>} />
                       <Table.Column dataIndex="apiVersion" title={<Translation>APIVersion</Translation>} />
                       <Table.Column dataIndex="component" title={<Translation>Component</Translation>} />
                       <Table.Column
@@ -563,6 +591,83 @@ class ApplicationStatusPage extends React.Component<Props, State> {
                             );
                           }
                           return <Link to={`/applications/${applicationDetail?.name}/revisions`}>{v}</Link>;
+                        }}
+                      />
+                      <Table.Column
+                        title={<Translation>Actions</Translation>}
+                        width="280px"
+                        cell={(_v: any, _i: number, row: AppliedResource) => {
+                          const projectName = applicationDetail?.project?.name || '';
+                          const canUpdate = checkPermission(
+                            { resource: `project:${projectName}/environment:${envName}`, action: 'update' },
+                            projectName,
+                            userInfo
+                          );
+                          const canOperate = Boolean(
+                            this.state.envWritable && canUpdate && !applicationDetail?.readOnly
+                          );
+                          const devActions = canOperate ? getResourceActionsForKind(row.kind) : [];
+                          const toTreeNode = (): ResourceTreeNode => ({
+                            name: row.name,
+                            namespace: row.namespace,
+                            kind: row.kind,
+                            apiVersion: row.apiVersion,
+                            cluster: row.cluster,
+                          });
+                          const onRowAction = (action: EnvResourceActionType) => {
+                            if (!row.kind || !row.name) {
+                              return;
+                            }
+                            if (action === 'scale') {
+                              this.setState({
+                                scaleTarget: {
+                                  kind: row.kind,
+                                  name: row.name,
+                                  initialReplicas: 1,
+                                },
+                              });
+                              return;
+                            }
+                            confirmAndRunResourceAction({
+                              envName,
+                              kind: row.kind,
+                              name: row.name,
+                              action,
+                              onSuccess: () => this.loadApplicationStatus(),
+                            });
+                          };
+                          return (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                              <Button
+                                text
+                                type="primary"
+                                size="small"
+                                onClick={() => this.setState({ inspectResource: toTreeNode(), inspectTab: 'yaml' })}
+                              >
+                                YAML
+                              </Button>
+                              <Button
+                                text
+                                type="primary"
+                                size="small"
+                                onClick={() => this.setState({ inspectResource: toTreeNode(), inspectTab: 'events' })}
+                              >
+                                <Translation>Events</Translation>
+                              </Button>
+                              {devActions.map((act) => (
+                                <Button
+                                  key={act.action}
+                                  text
+                                  type="primary"
+                                  warning={Boolean(act.danger)}
+                                  size="small"
+                                  onClick={() => onRowAction(act.action)}
+                                >
+                                  <Translation>{act.label}</Translation>
+                                </Button>
+                              ))}
+                            </div>
+                          );
                         }}
                       />
                     </Table>
@@ -614,6 +719,36 @@ class ApplicationStatusPage extends React.Component<Props, State> {
               </If>
               <If condition={!applicationStatus}>{notDeploy}</If>
             </Loading>
+            {this.state.inspectResource && (
+              <ShowResource
+                project={applicationDetail?.project?.name || ''}
+                appName={appName}
+                envName={envName}
+                readOnly={Boolean(
+                  !this.state.envWritable ||
+                    applicationDetail?.readOnly ||
+                    !checkPermission(
+                      {
+                        resource: `project:${applicationDetail?.project?.name || ''}/environment:${envName}`,
+                        action: 'update',
+                      },
+                      applicationDetail?.project?.name || '',
+                      userInfo
+                    )
+                )}
+                initialTab={this.state.inspectTab}
+                resource={this.state.inspectResource}
+                onActionSuccess={() => this.loadApplicationStatus()}
+                onClose={() => this.setState({ inspectResource: undefined })}
+              />
+            )}
+            <ScaleReplicasDialog
+              visible={Boolean(this.state.scaleTarget)}
+              envName={envName}
+              target={this.state.scaleTarget}
+              onClose={() => this.setState({ scaleTarget: undefined })}
+              onSuccess={() => this.loadApplicationStatus()}
+            />
           </>
         )}
         {mode === 'resource-graph' && (
@@ -627,6 +762,15 @@ class ApplicationStatusPage extends React.Component<Props, State> {
                   resources={resources}
                   components={components}
                   graphType="resource-graph"
+                  canUpdateEnv={checkPermission(
+                    {
+                      resource: `project:${applicationDetail?.project?.name || ''}/environment:${envName}`,
+                      action: 'update',
+                    },
+                    applicationDetail?.project?.name || '',
+                    userInfo
+                  )}
+                  onRefresh={() => this.loadApplicationStatus()}
                 />
               </If>
             </Loading>
@@ -644,6 +788,15 @@ class ApplicationStatusPage extends React.Component<Props, State> {
                   resources={resources}
                   components={components}
                   graphType="application-graph"
+                  canUpdateEnv={checkPermission(
+                    {
+                      resource: `project:${applicationDetail?.project?.name || ''}/environment:${envName}`,
+                      action: 'update',
+                    },
+                    applicationDetail?.project?.name || '',
+                    userInfo
+                  )}
+                  onRefresh={() => this.loadApplicationStatus()}
                 />
               </If>
             </Loading>

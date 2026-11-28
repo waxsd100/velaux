@@ -33,6 +33,10 @@ import classNames from 'classnames';
 import { If } from '../../../../components/If';
 import { IoMdAdd } from 'react-icons/io';
 import { AiOutlineMinus } from 'react-icons/ai';
+import { listEnvResourceEvents } from '../../../../api/env';
+import type { EnvResourceActionType } from '../../../../api/env';
+import { ScaleReplicasDialog, confirmAndRunResourceAction } from '../../../../components/ResourceActions';
+import type { ScaleTarget } from '../../../../components/ResourceActions';
 
 type Props = {
   applicationStatus?: ApplicationStatus;
@@ -41,11 +45,16 @@ type Props = {
   resources: AppliedResource[];
   components?: ApplicationComponent[];
   graphType: 'resource-graph' | 'application-graph';
+  canUpdateEnv?: boolean;
+  onRefresh?: () => void;
 };
 
 type State = {
   showResource: boolean;
   resource?: ResourceTreeNode;
+  resourceInitialTab: 'yaml' | 'events';
+  envWritable: boolean;
+  scaleTarget?: ScaleTarget;
   zoom: number;
   // flows are what moves between sources and components; undefined until read.
   flows?: DataFlow[];
@@ -56,12 +65,15 @@ class ApplicationGraph extends React.Component<Props, State> {
     super(props);
     this.state = {
       showResource: false,
+      resourceInitialTab: 'yaml',
+      envWritable: false,
       zoom: 1,
     };
   }
 
   componentDidMount() {
     this.loadFlows();
+    this.loadEnvWritability();
   }
 
   componentDidUpdate(prev: Props) {
@@ -72,6 +84,20 @@ class ApplicationGraph extends React.Component<Props, State> {
     ) {
       this.loadFlows();
     }
+    if (prev.env?.name !== this.props.env?.name) {
+      this.loadEnvWritability();
+    }
+  }
+
+  loadEnvWritability() {
+    const envName = this.props.env?.name;
+    if (!envName) {
+      this.setState({ envWritable: false });
+      return;
+    }
+    listEnvResourceEvents(envName, undefined, true).then((res) => {
+      this.setState({ envWritable: Boolean(res?.writable) });
+    });
   }
 
   // loadFlows reads the data flows the service graph draws between dependencies.
@@ -263,14 +289,44 @@ class ApplicationGraph extends React.Component<Props, State> {
     return root;
   }
 
-  onResourceDetailClick = (resource: ResourceTreeNode) => {
-    this.setState({ showResource: true, resource: resource });
+  onResourceDetailClick = (resource: ResourceTreeNode, initialTab: 'yaml' | 'events' = 'yaml') => {
+    this.setState({ showResource: true, resource: resource, resourceInitialTab: initialTab });
+  };
+
+  onResourceActionClick = (resource: ResourceTreeNode, action: EnvResourceActionType) => {
+    const envName = this.props.env?.name;
+    if (!envName || !resource.kind || !resource.name) {
+      return;
+    }
+    if (action === 'scale') {
+      const currentPodCount = Array.isArray(resource.leafNodes) ? resource.leafNodes.length : 1;
+      this.setState({
+        scaleTarget: {
+          kind: resource.kind,
+          name: resource.name,
+          initialReplicas: currentPodCount || 1,
+        },
+      });
+      return;
+    }
+    confirmAndRunResourceAction({
+      envName,
+      kind: resource.kind,
+      name: resource.name,
+      action,
+      onSuccess: () => {
+        if (this.props.onRefresh) {
+          this.props.onRefresh();
+        }
+      },
+    });
   };
 
   render() {
-    const { env, application, graphType } = this.props;
-    const { showResource, resource, zoom } = this.state;
+    const { env, application, graphType, canUpdateEnv, onRefresh } = this.props;
+    const { showResource, resource, resourceInitialTab, envWritable, scaleTarget, zoom } = this.state;
     const data = this.buildTree();
+    const canOperate = Boolean(envWritable && (canUpdateEnv ?? true) && !application?.readOnly);
     return (
       <div className="graph-frame">
         <div className="graph-zoom">
@@ -299,6 +355,8 @@ class ApplicationGraph extends React.Component<Props, State> {
           <ProjectContext.Provider value={application?.project?.name || ''}>
             <TreeGraph
               onResourceDetailClick={this.onResourceDetailClick}
+              onResourceActionClick={this.onResourceActionClick}
+              canOperateResources={canOperate}
               appName={application?.name || ''}
               envName={env?.name || ''}
               node={data}
@@ -310,6 +368,15 @@ class ApplicationGraph extends React.Component<Props, State> {
             {resource && (
               <ShowResource
                 project={application?.project?.name || ''}
+                appName={application?.name}
+                envName={env?.name}
+                readOnly={!canOperate}
+                initialTab={resourceInitialTab}
+                onActionSuccess={() => {
+                  if (onRefresh) {
+                    onRefresh();
+                  }
+                }}
                 onClose={() => {
                   this.setState({ showResource: false, resource: undefined });
                 }}
@@ -317,6 +384,19 @@ class ApplicationGraph extends React.Component<Props, State> {
               />
             )}
           </If>
+          {env?.name && (
+            <ScaleReplicasDialog
+              visible={Boolean(scaleTarget)}
+              envName={env.name}
+              target={scaleTarget}
+              onClose={() => this.setState({ scaleTarget: undefined })}
+              onSuccess={() => {
+                if (onRefresh) {
+                  onRefresh();
+                }
+              }}
+            />
+          )}
         </div>
       </div>
     );

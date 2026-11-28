@@ -26,10 +26,16 @@
     border-radius: 4px;
   }
 
-  .env-secrets-keys {
+  .env-secrets-keys,
+  .env-secrets-components {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+  }
+
+  .env-secrets-unreferenced {
+    color: #94a3b8;
+    font-size: 12px;
   }
 
   .env-secrets-key-tag {
@@ -67,6 +73,13 @@
     align-items: center;
     justify-content: space-between;
     padding: 4px 0;
+  }
+
+  .env-secrets-missing-info {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
   }
 }
 

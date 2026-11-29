@@ -33,6 +33,8 @@ type Props = {
   envName: string;
   readOnly?: boolean;
   expectedSecrets?: ExpectedSecretRef[];
+  selectedComponent?: string;
+  componentLabels?: Record<string, string>;
 };
 
 type SecretRow = {
@@ -69,7 +71,13 @@ function defaultSecretPrefix(envName: string, namespace: string): string {
   return base.toLowerCase().replace(/[^a-z0-9-]/g, '-') || 'app';
 }
 
-const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly, expectedSecrets }) => {
+const EnvSecretsPanel: React.FC<Props> = ({
+  envName,
+  readOnly,
+  expectedSecrets,
+  selectedComponent,
+  componentLabels,
+}) => {
   const [secrets, setSecrets] = useState<EnvSecretItem[]>([]);
   const [namespace, setNamespace] = useState<string>('');
   const [writable, setWritable] = useState<boolean>(false);
@@ -114,6 +122,24 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly, expectedSecrets }
 
   const canModify = writable && !readOnly;
 
+  const componentsBySecret = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const ref of expectedSecrets || []) {
+      map.set(ref.secretName, ref.components);
+    }
+    return map;
+  }, [expectedSecrets]);
+
+  const filteredSecrets = useMemo(() => {
+    if (!selectedComponent) {
+      return secrets;
+    }
+    if (selectedComponent === '__unused__') {
+      return secrets.filter((s) => (componentsBySecret.get(s.name)?.length || 0) === 0);
+    }
+    return secrets.filter((s) => componentsBySecret.get(s.name)?.includes(selectedComponent));
+  }, [secrets, selectedComponent, componentsBySecret]);
+
   const missingRefs = useMemo(() => {
     if (!expectedSecrets || expectedSecrets.length === 0) {
       return [];
@@ -126,6 +152,11 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly, expectedSecrets }
       components: string[];
     }> = [];
     for (const ref of expectedSecrets) {
+      if (selectedComponent) {
+        if (selectedComponent === '__unused__' || !ref.components.includes(selectedComponent)) {
+          continue;
+        }
+      }
       const existingKeys = existingByName.get(ref.secretName);
       if (!existingKeys) {
         out.push({
@@ -146,7 +177,7 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly, expectedSecrets }
       }
     }
     return out;
-  }, [expectedSecrets, secrets]);
+  }, [expectedSecrets, secrets, selectedComponent]);
 
   const resetImportPanels = () => {
     setShowDotEnv(false);
@@ -416,6 +447,8 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly, expectedSecrets }
     }
   };
 
+  const showAppScopeColumn = expectedSecrets !== undefined;
+
   return (
     <div className="env-secrets-panel">
       <div className="env-secrets-toolbar">
@@ -426,7 +459,7 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly, expectedSecrets }
           <span className="env-secrets-ns-badge">{namespace || envName}</span>
           <span>
             <Translation>
-              Secret values are write-only and hidden after saving. Click a key to copy secretKeyRef YAML.
+              Secrets are write-only and mounted only into Pods that explicitly reference them (secretKeyRef / volume). Click a key to copy YAML.
             </Translation>
           </span>
         </div>
@@ -449,11 +482,16 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly, expectedSecrets }
           </div>
           {missingRefs.map((ref) => (
             <div key={ref.secretName} className="env-secrets-missing-row">
-              <div>
+              <div className="env-secrets-missing-info">
                 <code>{ref.secretName}</code>
-                <span style={{ marginLeft: 8, color: '#475569', fontSize: 12 }}>
-                  ({ref.missingKeys.join(', ')})
-                </span>
+                {ref.missingKeys.length > 0 && (
+                  <span style={{ color: '#475569', fontSize: 12 }}>({ref.missingKeys.join(', ')})</span>
+                )}
+                {ref.components.map((comp) => (
+                  <Tag key={comp} size="small" color="blue">
+                    {componentLabels?.[comp] || comp}
+                  </Tag>
+                ))}
               </div>
               <Button
                 size="small"
@@ -486,7 +524,7 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly, expectedSecrets }
         <Table
           locale={locale().Table}
           className="customTable"
-          dataSource={secrets}
+          dataSource={filteredSecrets}
           loading={loading}
           primaryKey="name"
         >
@@ -496,6 +534,31 @@ const EnvSecretsPanel: React.FC<Props> = ({ envName, readOnly, expectedSecrets }
             width="240px"
             cell={(v: string) => <code>{v}</code>}
           />
+          {showAppScopeColumn && (
+            <Table.Column
+              title={<Translation>Injected Into (Pods)</Translation>}
+              width="240px"
+              cell={(_v: any, _idx: number, record: EnvSecretItem) => {
+                const comps = componentsBySecret.get(record.name) || [];
+                if (comps.length === 0) {
+                  return (
+                    <span className="env-secrets-unreferenced">
+                      <Translation>Not referenced in this app</Translation>
+                    </span>
+                  );
+                }
+                return (
+                  <div className="env-secrets-components">
+                    {comps.map((comp) => (
+                      <Tag key={comp} size="small" color="blue">
+                        {componentLabels?.[comp] || comp}
+                      </Tag>
+                    ))}
+                  </div>
+                );
+              }}
+            />
+          )}
           <Table.Column
             title={<Translation>Keys</Translation>}
             dataIndex="keys"

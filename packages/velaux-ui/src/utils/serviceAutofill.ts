@@ -332,9 +332,15 @@ export interface ExpectedSecretRef {
   components: string[];
 }
 
+export interface ComponentTraitLike {
+  type?: string;
+  properties?: Record<string, any> | string;
+}
+
 export interface ComponentLike {
   name: string;
   properties?: Record<string, any>;
+  traits?: ComponentTraitLike[];
 }
 
 function findEnvItem(envList: any[] | undefined, name: string): EnvVarEntry | undefined {
@@ -688,10 +694,42 @@ export function detectDatabaseServices(components: ComponentLike[]): DetectedSer
   return detected;
 }
 
-// extractSecretRefs scans components for valueFrom.secretKeyRef references so the Secrets UI
-// can highlight missing Secrets / keys and pre-populate them in one click.
+function parseTraitProperties(raw: Record<string, any> | string | undefined): Record<string, any> | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : undefined;
+    } catch (_err) {
+      return undefined;
+    }
+  }
+  return typeof raw === 'object' ? raw : undefined;
+}
+
+// extractSecretRefs scans components for valueFrom.secretKeyRef, volumeMounts.secret, and storage/volumes
+// traits so the Secrets UI can filter by component, show Pod injection scope, and highlight missing Secrets.
 export function extractSecretRefs(components: ComponentLike[]): ExpectedSecretRef[] {
   const bySecret = new Map<string, { keys: Set<string>; components: Set<string> }>();
+
+  const recordRef = (rawSecretName: unknown, compName: string, rawKey?: unknown) => {
+    const secName = typeof rawSecretName === 'string' ? rawSecretName.trim() : '';
+    if (!secName || !compName) {
+      return;
+    }
+    let bucket = bySecret.get(secName);
+    if (!bucket) {
+      bucket = { keys: new Set<string>(), components: new Set<string>() };
+      bySecret.set(secName, bucket);
+    }
+    bucket.components.add(compName);
+    const keyName = typeof rawKey === 'string' ? rawKey.trim() : '';
+    if (keyName) {
+      bucket.keys.add(keyName);
+    }
+  };
 
   for (const comp of components) {
     const rawEnv = comp.properties && comp.properties.env;
@@ -699,13 +737,55 @@ export function extractSecretRefs(components: ComponentLike[]): ExpectedSecretRe
     for (const entry of envList) {
       const ref = entry?.valueFrom?.secretKeyRef;
       if (ref?.name && ref?.key) {
-        let bucket = bySecret.get(ref.name);
-        if (!bucket) {
-          bucket = { keys: new Set<string>(), components: new Set<string>() };
-          bySecret.set(ref.name, bucket);
+        recordRef(ref.name, comp.name, ref.key);
+      }
+    }
+
+    const volSecrets = comp.properties?.volumeMounts?.secret;
+    if (Array.isArray(volSecrets)) {
+      for (const vol of volSecrets) {
+        const secName = vol?.secretName || vol?.name;
+        recordRef(secName, comp.name);
+        if (Array.isArray(vol?.items)) {
+          for (const item of vol.items) {
+            recordRef(secName, comp.name, item?.key);
+          }
         }
-        bucket.keys.add(ref.key);
-        bucket.components.add(comp.name);
+      }
+    }
+
+    if (Array.isArray(comp.traits)) {
+      for (const trait of comp.traits) {
+        const tProps = parseTraitProperties(trait?.properties);
+        if (!tProps) {
+          continue;
+        }
+        if (Array.isArray(tProps.secret)) {
+          for (const sec of tProps.secret) {
+            const secName = sec?.secretName || sec?.name;
+            recordRef(secName, comp.name);
+            if (sec?.mountToEnv?.secretKey) {
+              recordRef(secName, comp.name, sec.mountToEnv.secretKey);
+            }
+            if (Array.isArray(sec?.mountToEnvs)) {
+              for (const m of sec.mountToEnvs) {
+                recordRef(secName, comp.name, m?.secretKey);
+              }
+            }
+            if (Array.isArray(sec?.items)) {
+              for (const item of sec.items) {
+                recordRef(secName, comp.name, item?.key);
+              }
+            }
+          }
+        }
+        if (Array.isArray(tProps.volumes)) {
+          for (const vol of tProps.volumes) {
+            if (vol?.type === 'secret' || vol?.secret?.secretName) {
+              recordRef(vol?.secretName || vol?.secret?.secretName || vol?.name, comp.name);
+            }
+          }
+        }
       }
     }
   }

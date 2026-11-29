@@ -119,6 +119,30 @@ func (n *env) GetWebServiceRoute() *restful.WebService {
 		Returns(403, "Forbidden", bcode.Bcode{}).
 		Writes(apis.EmptyResponse{}))
 
+	ws.Route(ws.GET("/{envName}/resource_events").To(n.listResourceEvents).
+		Operation("envresourceevents").
+		Doc("list Kubernetes events for a resource in an environment's namespace").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Filter(n.RBACService.CheckPerm("environment", "list")).
+		Param(ws.PathParameter("envName", "identifier of the environment").DataType("string")).
+		Param(ws.QueryParameter("kind", "resource kind filter").DataType("string")).
+		Param(ws.QueryParameter("name", "resource name filter").DataType("string")).
+		Returns(200, "OK", apis.ListEnvResourceEventsResponse{}).
+		Writes(apis.ListEnvResourceEventsResponse{}))
+
+	ws.Route(ws.POST("/{envName}/resource_actions").To(n.performResourceAction).
+		Operation("envresourceaction").
+		Doc("execute an operational action on a workload or Pod in a writable Dev environment namespace").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Filter(n.RBACService.CheckPerm("environment", "update")).
+		Param(ws.PathParameter("envName", "identifier of the environment").DataType("string")).
+		Reads(apis.EnvResourceActionRequest{}).
+		Returns(200, "OK", apis.EnvResourceActionResponse{}).
+		Returns(400, "Bad Request", bcode.Bcode{}).
+		Returns(403, "Forbidden", bcode.Bcode{}).
+		Returns(404, "Not Found", bcode.Bcode{}).
+		Writes(apis.EnvResourceActionResponse{}))
+
 	ws.Filter(authCheckFilter)
 	return ws
 }
@@ -254,6 +278,40 @@ func (n *env) deleteSecret(req *restful.Request, res *restful.Response) {
 		return
 	}
 	if err := res.WriteEntity(apis.EmptyResponse{}); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+}
+
+func (n *env) listResourceEvents(req *restful.Request, res *restful.Response) {
+	events, err := n.EnvService.ListEnvResourceEvents(
+		req.Request.Context(),
+		req.PathParameter("envName"),
+		req.QueryParameter("kind"),
+		req.QueryParameter("name"),
+	)
+	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := res.WriteEntity(events); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+}
+
+func (n *env) performResourceAction(req *restful.Request, res *restful.Response) {
+	var body apis.EnvResourceActionRequest
+	if err := req.ReadEntity(&body); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	out, err := n.EnvService.PerformEnvResourceAction(req.Request.Context(), req.PathParameter("envName"), body)
+	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := res.WriteEntity(out); err != nil {
 		bcode.ReturnError(req, res, err)
 		return
 	}

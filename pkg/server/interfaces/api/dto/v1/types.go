@@ -1042,6 +1042,42 @@ type UpsertEnvSecretRequest struct {
 	KeepKeys []string          `json:"keepKeys,omitempty" optional:"true"`
 }
 
+// EnvResourceEventItem represents a Kubernetes Event associated with a resource in an environment's namespace.
+type EnvResourceEventItem struct {
+	Type           string    `json:"type"`
+	Reason         string    `json:"reason"`
+	Message        string    `json:"message"`
+	Count          int32     `json:"count"`
+	Source         string    `json:"source,omitempty"`
+	FirstTimestamp time.Time `json:"firstTimestamp,omitempty"`
+	LastTimestamp  time.Time `json:"lastTimestamp,omitempty"`
+}
+
+// ListEnvResourceEventsResponse returns Kubernetes Events for a target resource (or the whole namespace if omitted)
+// together with whether mutating resource actions are permitted in this environment's namespace.
+type ListEnvResourceEventsResponse struct {
+	Events    []EnvResourceEventItem `json:"events"`
+	Namespace string                 `json:"namespace"`
+	Writable  bool                   `json:"writable"`
+}
+
+// EnvResourceActionRequest executes a Dev-scoped operational action on a Kubernetes workload/Pod resource.
+type EnvResourceActionRequest struct {
+	Kind     string `json:"kind"`
+	Name     string `json:"name"`
+	Action   string `json:"action"`
+	Replicas *int32 `json:"replicas,omitempty" optional:"true"`
+}
+
+// EnvResourceActionResponse reports the outcome of a Dev-scoped resource action.
+type EnvResourceActionResponse struct {
+	Kind            string `json:"kind"`
+	Name            string `json:"name"`
+	Action          string `json:"action"`
+	CreatedResource string `json:"createdResource,omitempty"`
+	Message         string `json:"message"`
+}
+
 // ListDefinitionResponse list definition response model
 type ListDefinitionResponse struct {
 	Definitions []*DefinitionBase `json:"definitions"`

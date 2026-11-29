@@ -45,3 +45,12 @@ var ErrEnvSecretInvalidData = NewBcode(400, 11009, "invalid secret data: at leas
 
 // ErrEnvSecretReadOnly indicates the environment's namespace is not a writable Dev namespace or the secret is not Opaque.
 var ErrEnvSecretReadOnly = NewBcode(403, 11010, "secrets can only be managed in writable Dev namespaces")
+
+// ErrEnvResourceActionReadOnly indicates mutating resource actions are forbidden outside writable Dev namespaces.
+var ErrEnvResourceActionReadOnly = NewBcode(403, 11011, "resource actions are only allowed in writable Dev namespaces")
+
+// ErrEnvResourceActionInvalid indicates an unsupported kind, action, resource name, or replica count.
+var ErrEnvResourceActionInvalid = NewBcode(400, 11012, "invalid resource action request")
+
+// ErrEnvResourceNotFound indicates the target Kubernetes resource was not found in the environment's namespace.
+var ErrEnvResourceNotFound = NewBcode(404, 11013, "target resource not found in environment namespace")

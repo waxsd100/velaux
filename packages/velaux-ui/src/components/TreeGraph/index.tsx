@@ -46,6 +46,9 @@ import { sourcePhaseTone } from '../../pages/ApplicationStatus/components/Applic
 import { flowLabels, flowLine } from '../../pages/ApplicationStatus/components/ApplicationGraph/flows';
 import { BiTransferAlt } from 'react-icons/bi';
 import { HiOutlineNewspaper } from 'react-icons/hi';
+import { AiOutlineReload } from 'react-icons/ai';
+import type { EnvResourceActionType } from '../../api/env';
+import { getResourceActionsForKind } from '../ResourceActions';
 
 type TreeGraphProps = {
   node: TreeNode;
@@ -53,7 +56,9 @@ type TreeGraphProps = {
   appName: string;
   envName: string;
   nodesep: 50 | number;
-  onResourceDetailClick: (resource: ResourceTreeNode) => void;
+  canOperateResources?: boolean;
+  onResourceDetailClick: (resource: ResourceTreeNode, initialTab?: 'yaml' | 'events') => void;
+  onResourceActionClick?: (resource: ResourceTreeNode, action: EnvResourceActionType) => void;
 };
 
 // hoverCard shows a tooltip over the element it wraps.
@@ -116,6 +121,8 @@ function renderResourceNode(props: TreeGraphProps, id: string, node: GraphNode) 
   const health = node.resource.healthStatus;
   const tone = resourceTone(health?.statusCode);
   const ownCard = (trigger: React.ReactElement) => (node.origin ? hoverCard(trigger, card) : trigger);
+  const devActions =
+    props.canOperateResources && props.onResourceActionClick ? getResourceActionsForKind(node.resource.kind) : [];
   const graphNode = (
     <div
       key={id}
@@ -144,7 +151,18 @@ function renderResourceNode(props: TreeGraphProps, id: string, node: GraphNode) 
       <div className={classNames('actions')}>
         <Dropdown trigger={<FaEllipsisV />}>
           <Menu>
-            <Menu.Item onClick={() => props.onResourceDetailClick(node.resource)}>Detail</Menu.Item>
+            <Menu.Item key="yaml" onClick={() => props.onResourceDetailClick(node.resource, 'yaml')}>
+              {i18n.t('View YAML')}
+            </Menu.Item>
+            <Menu.Item key="events" onClick={() => props.onResourceDetailClick(node.resource, 'events')}>
+              {i18n.t('View Events')}
+            </Menu.Item>
+            {devActions.length > 0 && <Menu.Divider key="div" />}
+            {devActions.map((act) => (
+              <Menu.Item key={act.action} onClick={() => props.onResourceActionClick?.(node.resource, act.action)}>
+                <span style={act.danger ? { color: '#dc2626' } : undefined}>{i18n.t(act.label)}</span>
+              </Menu.Item>
+            ))}
           </Menu>
         </Dropdown>
       </div>
@@ -178,7 +196,9 @@ function renderAppNode(props: TreeGraphProps, id: string, node: GraphNode) {
       <div className={classNames('actions')}>
         <Dropdown trigger={<FaEllipsisV />}>
           <Menu>
-            <Menu.Item onClick={() => props.onResourceDetailClick(node.resource)}>Detail</Menu.Item>
+            <Menu.Item onClick={() => props.onResourceDetailClick(node.resource, 'yaml')}>
+              {i18n.t('View YAML')}
+            </Menu.Item>
           </Menu>
         </Dropdown>
       </div>
@@ -195,6 +215,7 @@ function renderPodNode(props: TreeGraphProps, id: string, node: GraphNode) {
   const { appName, envName } = props;
   const ready = node.resource.additionalInfo?.Ready;
   const tone = podTone(ready, node.resource.healthStatus?.statusCode);
+  const canRestartPod = Boolean(props.canOperateResources && props.onResourceActionClick);
   const graphNode = (
     <div
       key={id}
@@ -213,15 +234,47 @@ function renderPodNode(props: TreeGraphProps, id: string, node: GraphNode) {
         </Link>
         <div className={classNames('actions', 'pod-status')}>
           <Link to={`/applications/${appName}/envbinding/${envName}/logs?pod=${node.resource.name}`}>
-            <HiOutlineNewspaper title={i18n.t('Logger')} />
+            <HiOutlineNewspaper title={i18n.t('View Logs')} />
           </Link>
+          {canRestartPod && (
+            <a
+              style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+              title={i18n.t('Restart Pod').toString()}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                props.onResourceActionClick?.(node.resource, 'restart-pod');
+              }}
+            >
+              <AiOutlineReload />
+            </a>
+          )}
           {ready && <StatusBadge tone={tone} label={i18n.t('Ready {{ready}}', { ready })} />}
         </div>
       </div>
       <div className={classNames('actions')}>
         <Dropdown trigger={<FaEllipsisV />}>
           <Menu>
-            <Menu.Item onClick={() => props.onResourceDetailClick(node.resource)}>Detail</Menu.Item>
+            <Menu.Item key="yaml" onClick={() => props.onResourceDetailClick(node.resource, 'yaml')}>
+              {i18n.t('View YAML')}
+            </Menu.Item>
+            <Menu.Item key="events" onClick={() => props.onResourceDetailClick(node.resource, 'events')}>
+              {i18n.t('View Events')}
+            </Menu.Item>
+            <Menu.Item key="logs">
+              <Link to={`/applications/${appName}/envbinding/${envName}/logs?pod=${node.resource.name}`}>
+                {i18n.t('View Logs')}
+              </Link>
+            </Menu.Item>
+            {canRestartPod && <Menu.Divider key="div" />}
+            {canRestartPod && (
+              <Menu.Item
+                key="restart-pod"
+                onClick={() => props.onResourceActionClick?.(node.resource, 'restart-pod')}
+              >
+                {i18n.t('Restart Pod')}
+              </Menu.Item>
+            )}
           </Menu>
         </Dropdown>
       </div>

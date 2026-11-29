@@ -395,7 +395,7 @@ func NewTestEnvService(ds datastore.DataStore, c client.Client) EnvService {
 // workflows, unless an environment already holds it, as a namespace belongs
 // to one environment; else, or with no known project, the environment's own name.
 func (p *envServiceImpl) defaultEnvNamespace(ctx context.Context, projectName, envName string) (string, error) {
-	if projectName == "" {
+	if projectName == "" || isProjectNamespaceDisabled() {
 		return envName, nil
 	}
 	namespace, err := projectNamespace(ctx, p.Store, projectName)
@@ -404,6 +404,9 @@ func (p *envServiceImpl) defaultEnvNamespace(ctx context.Context, projectName, e
 	}
 	if err != nil {
 		return "", err
+	}
+	if namespace == "" || (projectName != model.DefaultInitName && isProtectedNamespaceByName(namespace)) {
+		return envName, nil
 	}
 	envs, err := p.Store.List(ctx, &model.Env{Namespace: namespace}, nil)
 	if err != nil {

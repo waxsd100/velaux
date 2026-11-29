@@ -40,6 +40,22 @@ const (
 	forceDeletePollInterval = 100 * time.Millisecond
 )
 
+func (c *applicationServiceImpl) allCRsTerminatingInWritableDev(ctx context.Context, app *model.Application, crs []v1beta1.Application) bool {
+	if app == nil || app.IsReadOnly() || c.KubeClient == nil {
+		return false
+	}
+	for i := range crs {
+		if crs[i].DeletionTimestamp == nil {
+			return false
+		}
+		var ns corev1.Namespace
+		if err := c.KubeClient.Get(ctx, types.NamespacedName{Name: crs[i].Namespace}, &ns); err != nil || !isWritableDevNamespace(&ns) {
+			return false
+		}
+	}
+	return true
+}
+
 // ForceDeleteApplication recycles all deployed Application CRs in writable Dev namespaces
 // and removes all VelaUX datastore records for the application in one operation.
 // It refuses read-only applications and any application deployed outside writable Dev namespaces.
@@ -163,55 +179,56 @@ func (c *applicationServiceImpl) syncDevClusterOnComponentDelete(ctx context.Con
 	}
 
 	for _, eb := range envBindings {
-		if eb == nil || eb.AppDeployNamespace == "" {
-			continue
-		}
-		var ns corev1.Namespace
-		if err := c.KubeClient.Get(ctx, types.NamespacedName{Name: eb.AppDeployNamespace}, &ns); err != nil || !isWritableDevNamespace(&ns) {
-			continue
-		}
-		deployName := eb.AppDeployName
-		if deployName == "" {
-			deployName = app.Name
-		}
-		var devApp v1beta1.Application
-		if err := c.KubeClient.Get(ctx, types.NamespacedName{Namespace: eb.AppDeployNamespace, Name: deployName}, &devApp); err != nil || devApp.DeletionTimestamp != nil {
-			continue
-		}
+		c.syncDevEnvBindingOnComponentDelete(ctx, app, eb, deletedCompName, remaining)
+	}
+}
 
-		if remaining == 0 {
-			recycleErr := c.EnvBindingService.ApplicationEnvRecycle(ctx, app, &model.EnvBinding{
-				AppPrimaryKey: app.PrimaryKey(),
-				Name:          eb.Name,
-				AppDeployName: deployName,
-			})
-			if recycleErr != nil {
-				klog.Warningf("auto-recycle app %s in dev env %s after deleting last component %s failed: %v", app.Name, eb.Name, deletedCompName, recycleErr)
-			} else {
-				klog.Infof("auto-recycled app %s from dev env %s after deleting last component %s", app.Name, eb.Name, deletedCompName)
-			}
-			continue
-		}
+func (c *applicationServiceImpl) syncDevEnvBindingOnComponentDelete(ctx context.Context, app *model.Application, eb *apisv1.EnvBindingBase, deletedCompName string, remaining int64) {
+	if eb == nil || eb.AppDeployNamespace == "" {
+		return
+	}
+	var ns corev1.Namespace
+	if err := c.KubeClient.Get(ctx, types.NamespacedName{Name: eb.AppDeployNamespace}, &ns); err != nil || !isWritableDevNamespace(&ns) {
+		return
+	}
+	deployName := eb.AppDeployName
+	if deployName == "" {
+		deployName = app.Name
+	}
+	var devApp v1beta1.Application
+	if err := c.KubeClient.Get(ctx, types.NamespacedName{Namespace: eb.AppDeployNamespace, Name: deployName}, &devApp); err != nil || devApp.DeletionTimestamp != nil {
+		return
+	}
 
-		if !hasComponentInSpec(&devApp, deletedCompName) {
-			continue
-		}
-		if c.Apply == nil || c.WorkflowService == nil || c.EnvService == nil {
-			continue
-		}
-		wfName := repository.ConvertWorkflowName(eb.Name)
-		if wf, wfErr := repository.GetWorkflowByEnv(ctx, c.Store, app, eb.Name); wfErr == nil && wf != nil && wf.Name != "" {
-			wfName = wf.Name
-		}
-		if _, deployErr := c.Deploy(ctx, app, apisv1.ApplicationDeployRequest{
-			WorkflowName: wfName,
-			TriggerType:  "web",
-			Force:        true,
-			Note:         fmt.Sprintf("auto-sync after deleting component %s", deletedCompName),
-		}); deployErr != nil {
-			klog.Warningf("auto-redeploy app %s in dev env %s after deleting component %s failed: %v", app.Name, eb.Name, deletedCompName, deployErr)
+	if remaining == 0 {
+		recycleErr := c.EnvBindingService.ApplicationEnvRecycle(ctx, app, &model.EnvBinding{
+			AppPrimaryKey: app.PrimaryKey(),
+			Name:          eb.Name,
+			AppDeployName: deployName,
+		})
+		if recycleErr != nil {
+			klog.Warningf("auto-recycle app %s in dev env %s after deleting last component %s failed: %v", app.Name, eb.Name, deletedCompName, recycleErr)
 		} else {
-			klog.Infof("auto-redeployed app %s in dev env %s after deleting component %s", app.Name, eb.Name, deletedCompName)
+			klog.Infof("auto-recycled app %s from dev env %s after deleting last component %s", app.Name, eb.Name, deletedCompName)
 		}
+		return
+	}
+
+	if !hasComponentInSpec(&devApp, deletedCompName) || c.Apply == nil || c.WorkflowService == nil || c.EnvService == nil {
+		return
+	}
+	wfName := repository.ConvertWorkflowName(eb.Name)
+	if wf, wfErr := repository.GetWorkflowByEnv(ctx, c.Store, app, eb.Name); wfErr == nil && wf != nil && wf.Name != "" {
+		wfName = wf.Name
+	}
+	if _, deployErr := c.Deploy(ctx, app, apisv1.ApplicationDeployRequest{
+		WorkflowName: wfName,
+		TriggerType:  "web",
+		Force:        true,
+		Note:         fmt.Sprintf("auto-sync after deleting component %s", deletedCompName),
+	}); deployErr != nil {
+		klog.Warningf("auto-redeploy app %s in dev env %s after deleting component %s failed: %v", app.Name, eb.Name, deletedCompName, deployErr)
+	} else {
+		klog.Infof("auto-redeployed app %s in dev env %s after deleting component %s", app.Name, eb.Name, deletedCompName)
 	}
 }

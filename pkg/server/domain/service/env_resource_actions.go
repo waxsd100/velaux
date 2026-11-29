@@ -156,260 +156,285 @@ func (p *envServiceImpl) PerformEnvResourceAction(ctx context.Context, envName s
 
 	switch req.Kind {
 	case "Pod":
-		if req.Action != "restart-pod" {
-			return nil, bcode.ErrEnvResourceActionInvalid
-		}
-		pod := &corev1.Pod{}
-		if err := p.KubeClient.Get(ctx, key, pod); err != nil {
-			if apierrors.IsNotFound(err) {
-				return nil, bcode.ErrEnvResourceNotFound
-			}
-			return nil, err
-		}
-		if err := p.KubeClient.Delete(ctx, pod); err != nil {
-			if apierrors.IsNotFound(err) {
-				return nil, bcode.ErrEnvResourceNotFound
-			}
-			return nil, err
-		}
-		return &apisv1.EnvResourceActionResponse{
-			Kind:    req.Kind,
-			Name:    req.Name,
-			Action:  req.Action,
-			Message: fmt.Sprintf("Pod %s deleted for restart", req.Name),
-		}, nil
-
+		return p.performPodAction(ctx, key, req)
 	case "Deployment":
-		deploy := &appsv1.Deployment{}
-		if err := p.KubeClient.Get(ctx, key, deploy); err != nil {
-			if apierrors.IsNotFound(err) {
-				return nil, bcode.ErrEnvResourceNotFound
-			}
-			return nil, err
-		}
-		switch req.Action {
-		case "rollout-restart":
-			if deploy.Spec.Template.Annotations == nil {
-				deploy.Spec.Template.Annotations = map[string]string{}
-			}
-			deploy.Spec.Template.Annotations[annotationRestartedAt] = now.Format(time.RFC3339)
-			if err := p.KubeClient.Update(ctx, deploy); err != nil {
-				return nil, err
-			}
-			return &apisv1.EnvResourceActionResponse{
-				Kind:    req.Kind,
-				Name:    req.Name,
-				Action:  req.Action,
-				Message: fmt.Sprintf("Triggered rollout restart for Deployment %s", req.Name),
-			}, nil
-		case "scale":
-			if req.Replicas == nil || *req.Replicas < 0 || *req.Replicas > maxScaleReplicas {
-				return nil, bcode.ErrEnvResourceActionInvalid
-			}
-			replicas := *req.Replicas
-			deploy.Spec.Replicas = &replicas
-			if err := p.KubeClient.Update(ctx, deploy); err != nil {
-				return nil, err
-			}
-			return &apisv1.EnvResourceActionResponse{
-				Kind:    req.Kind,
-				Name:    req.Name,
-				Action:  req.Action,
-				Message: fmt.Sprintf("Scaled Deployment %s to %d replicas", req.Name, replicas),
-			}, nil
-		default:
-			return nil, bcode.ErrEnvResourceActionInvalid
-		}
-
+		return p.performDeploymentAction(ctx, key, now, req)
 	case "StatefulSet":
-		sts := &appsv1.StatefulSet{}
-		if err := p.KubeClient.Get(ctx, key, sts); err != nil {
-			if apierrors.IsNotFound(err) {
-				return nil, bcode.ErrEnvResourceNotFound
-			}
-			return nil, err
-		}
-		switch req.Action {
-		case "rollout-restart":
-			if sts.Spec.Template.Annotations == nil {
-				sts.Spec.Template.Annotations = map[string]string{}
-			}
-			sts.Spec.Template.Annotations[annotationRestartedAt] = now.Format(time.RFC3339)
-			if err := p.KubeClient.Update(ctx, sts); err != nil {
-				return nil, err
-			}
-			return &apisv1.EnvResourceActionResponse{
-				Kind:    req.Kind,
-				Name:    req.Name,
-				Action:  req.Action,
-				Message: fmt.Sprintf("Triggered rollout restart for StatefulSet %s", req.Name),
-			}, nil
-		case "scale":
-			if req.Replicas == nil || *req.Replicas < 0 || *req.Replicas > maxScaleReplicas {
-				return nil, bcode.ErrEnvResourceActionInvalid
-			}
-			replicas := *req.Replicas
-			sts.Spec.Replicas = &replicas
-			if err := p.KubeClient.Update(ctx, sts); err != nil {
-				return nil, err
-			}
-			return &apisv1.EnvResourceActionResponse{
-				Kind:    req.Kind,
-				Name:    req.Name,
-				Action:  req.Action,
-				Message: fmt.Sprintf("Scaled StatefulSet %s to %d replicas", req.Name, replicas),
-			}, nil
-		default:
-			return nil, bcode.ErrEnvResourceActionInvalid
-		}
-
+		return p.performStatefulSetAction(ctx, key, now, req)
 	case "DaemonSet":
-		if req.Action != "rollout-restart" {
-			return nil, bcode.ErrEnvResourceActionInvalid
+		return p.performDaemonSetAction(ctx, key, now, req)
+	case "CronJob":
+		return p.performCronJobAction(ctx, key, nsName, now, req)
+	case "Job":
+		return p.performJobAction(ctx, key, nsName, now, req)
+	default:
+		return nil, bcode.ErrEnvResourceActionInvalid
+	}
+}
+
+func validateScaleReplicas(replicas *int32) (int32, error) {
+	if replicas == nil || *replicas < 0 || *replicas > maxScaleReplicas {
+		return 0, bcode.ErrEnvResourceActionInvalid
+	}
+	return *replicas, nil
+}
+
+func (p *envServiceImpl) performPodAction(ctx context.Context, key k8stypes.NamespacedName, req apisv1.EnvResourceActionRequest) (*apisv1.EnvResourceActionResponse, error) {
+	if req.Action != "restart-pod" {
+		return nil, bcode.ErrEnvResourceActionInvalid
+	}
+	pod := &corev1.Pod{}
+	if err := p.KubeClient.Get(ctx, key, pod); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, bcode.ErrEnvResourceNotFound
 		}
-		ds := &appsv1.DaemonSet{}
-		if err := p.KubeClient.Get(ctx, key, ds); err != nil {
-			if apierrors.IsNotFound(err) {
-				return nil, bcode.ErrEnvResourceNotFound
-			}
-			return nil, err
+		return nil, err
+	}
+	if err := p.KubeClient.Delete(ctx, pod); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, bcode.ErrEnvResourceNotFound
 		}
-		if ds.Spec.Template.Annotations == nil {
-			ds.Spec.Template.Annotations = map[string]string{}
+		return nil, err
+	}
+	return &apisv1.EnvResourceActionResponse{
+		Kind:    req.Kind,
+		Name:    req.Name,
+		Action:  req.Action,
+		Message: fmt.Sprintf("Pod %s deleted for restart", req.Name),
+	}, nil
+}
+
+func (p *envServiceImpl) performDeploymentAction(ctx context.Context, key k8stypes.NamespacedName, now time.Time, req apisv1.EnvResourceActionRequest) (*apisv1.EnvResourceActionResponse, error) {
+	deploy := &appsv1.Deployment{}
+	if err := p.KubeClient.Get(ctx, key, deploy); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, bcode.ErrEnvResourceNotFound
 		}
-		ds.Spec.Template.Annotations[annotationRestartedAt] = now.Format(time.RFC3339)
-		if err := p.KubeClient.Update(ctx, ds); err != nil {
+		return nil, err
+	}
+	switch req.Action {
+	case "rollout-restart":
+		if deploy.Spec.Template.Annotations == nil {
+			deploy.Spec.Template.Annotations = map[string]string{}
+		}
+		deploy.Spec.Template.Annotations[annotationRestartedAt] = now.Format(time.RFC3339)
+		if err := p.KubeClient.Update(ctx, deploy); err != nil {
 			return nil, err
 		}
 		return &apisv1.EnvResourceActionResponse{
 			Kind:    req.Kind,
 			Name:    req.Name,
 			Action:  req.Action,
-			Message: fmt.Sprintf("Triggered rollout restart for DaemonSet %s", req.Name),
+			Message: fmt.Sprintf("Triggered rollout restart for Deployment %s", req.Name),
 		}, nil
-
-	case "CronJob":
-		cj := &batchv1.CronJob{}
-		if err := p.KubeClient.Get(ctx, key, cj); err != nil {
-			if apierrors.IsNotFound(err) {
-				return nil, bcode.ErrEnvResourceNotFound
-			}
+	case "scale":
+		replicas, err := validateScaleReplicas(req.Replicas)
+		if err != nil {
 			return nil, err
 		}
-		switch req.Action {
-		case "trigger-cronjob":
-			jobName := truncateK8sName(cj.Name, "manual-"+strconv.FormatInt(now.Unix(), 36))
-			jobSpec := *cj.Spec.JobTemplate.Spec.DeepCopy()
-			job := &batchv1.Job{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:        jobName,
-					Namespace:   nsName,
-					Labels:      copyStringMap(cj.Spec.JobTemplate.Labels),
-					Annotations: copyStringMap(cj.Spec.JobTemplate.Annotations),
-					OwnerReferences: []metav1.OwnerReference{
-						{
-							APIVersion: batchv1.SchemeGroupVersion.String(),
-							Kind:       "CronJob",
-							Name:       cj.Name,
-							UID:        cj.UID,
-						},
+		deploy.Spec.Replicas = &replicas
+		if err := p.KubeClient.Update(ctx, deploy); err != nil {
+			return nil, err
+		}
+		return &apisv1.EnvResourceActionResponse{
+			Kind:    req.Kind,
+			Name:    req.Name,
+			Action:  req.Action,
+			Message: fmt.Sprintf("Scaled Deployment %s to %d replicas", req.Name, replicas),
+		}, nil
+	default:
+		return nil, bcode.ErrEnvResourceActionInvalid
+	}
+}
+
+func (p *envServiceImpl) performStatefulSetAction(ctx context.Context, key k8stypes.NamespacedName, now time.Time, req apisv1.EnvResourceActionRequest) (*apisv1.EnvResourceActionResponse, error) {
+	sts := &appsv1.StatefulSet{}
+	if err := p.KubeClient.Get(ctx, key, sts); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, bcode.ErrEnvResourceNotFound
+		}
+		return nil, err
+	}
+	switch req.Action {
+	case "rollout-restart":
+		if sts.Spec.Template.Annotations == nil {
+			sts.Spec.Template.Annotations = map[string]string{}
+		}
+		sts.Spec.Template.Annotations[annotationRestartedAt] = now.Format(time.RFC3339)
+		if err := p.KubeClient.Update(ctx, sts); err != nil {
+			return nil, err
+		}
+		return &apisv1.EnvResourceActionResponse{
+			Kind:    req.Kind,
+			Name:    req.Name,
+			Action:  req.Action,
+			Message: fmt.Sprintf("Triggered rollout restart for StatefulSet %s", req.Name),
+		}, nil
+	case "scale":
+		replicas, err := validateScaleReplicas(req.Replicas)
+		if err != nil {
+			return nil, err
+		}
+		sts.Spec.Replicas = &replicas
+		if err := p.KubeClient.Update(ctx, sts); err != nil {
+			return nil, err
+		}
+		return &apisv1.EnvResourceActionResponse{
+			Kind:    req.Kind,
+			Name:    req.Name,
+			Action:  req.Action,
+			Message: fmt.Sprintf("Scaled StatefulSet %s to %d replicas", req.Name, replicas),
+		}, nil
+	default:
+		return nil, bcode.ErrEnvResourceActionInvalid
+	}
+}
+
+func (p *envServiceImpl) performDaemonSetAction(ctx context.Context, key k8stypes.NamespacedName, now time.Time, req apisv1.EnvResourceActionRequest) (*apisv1.EnvResourceActionResponse, error) {
+	if req.Action != "rollout-restart" {
+		return nil, bcode.ErrEnvResourceActionInvalid
+	}
+	ds := &appsv1.DaemonSet{}
+	if err := p.KubeClient.Get(ctx, key, ds); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, bcode.ErrEnvResourceNotFound
+		}
+		return nil, err
+	}
+	if ds.Spec.Template.Annotations == nil {
+		ds.Spec.Template.Annotations = map[string]string{}
+	}
+	ds.Spec.Template.Annotations[annotationRestartedAt] = now.Format(time.RFC3339)
+	if err := p.KubeClient.Update(ctx, ds); err != nil {
+		return nil, err
+	}
+	return &apisv1.EnvResourceActionResponse{
+		Kind:    req.Kind,
+		Name:    req.Name,
+		Action:  req.Action,
+		Message: fmt.Sprintf("Triggered rollout restart for DaemonSet %s", req.Name),
+	}, nil
+}
+
+func (p *envServiceImpl) performCronJobAction(ctx context.Context, key k8stypes.NamespacedName, nsName string, now time.Time, req apisv1.EnvResourceActionRequest) (*apisv1.EnvResourceActionResponse, error) {
+	cj := &batchv1.CronJob{}
+	if err := p.KubeClient.Get(ctx, key, cj); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, bcode.ErrEnvResourceNotFound
+		}
+		return nil, err
+	}
+	switch req.Action {
+	case "trigger-cronjob":
+		jobName := truncateK8sName(cj.Name, "manual-"+strconv.FormatInt(now.Unix(), 36))
+		jobSpec := *cj.Spec.JobTemplate.Spec.DeepCopy()
+		job := &batchv1.Job{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:        jobName,
+				Namespace:   nsName,
+				Labels:      copyStringMap(cj.Spec.JobTemplate.Labels),
+				Annotations: copyStringMap(cj.Spec.JobTemplate.Annotations),
+				OwnerReferences: []metav1.OwnerReference{
+					{
+						APIVersion: batchv1.SchemeGroupVersion.String(),
+						Kind:       "CronJob",
+						Name:       cj.Name,
+						UID:        cj.UID,
 					},
 				},
-				Spec: jobSpec,
-			}
-			if job.Annotations == nil {
-				job.Annotations = map[string]string{}
-			}
-			job.Annotations["cronjob.kubernetes.io/instantiate"] = "manual"
-			if err := p.KubeClient.Create(ctx, job); err != nil {
-				return nil, err
-			}
-			return &apisv1.EnvResourceActionResponse{
-				Kind:            req.Kind,
-				Name:            req.Name,
-				Action:          req.Action,
-				CreatedResource: jobName,
-				Message:         fmt.Sprintf("Created Job %s from CronJob %s", jobName, req.Name),
-			}, nil
-		case "suspend", "resume":
-			suspend := req.Action == "suspend"
-			cj.Spec.Suspend = &suspend
-			if err := p.KubeClient.Update(ctx, cj); err != nil {
-				return nil, err
-			}
-			return &apisv1.EnvResourceActionResponse{
-				Kind:    req.Kind,
-				Name:    req.Name,
-				Action:  req.Action,
-				Message: fmt.Sprintf("Updated CronJob %s (suspend=%v)", req.Name, suspend),
-			}, nil
-		default:
-			return nil, bcode.ErrEnvResourceActionInvalid
+			},
+			Spec: jobSpec,
 		}
+		if job.Annotations == nil {
+			job.Annotations = map[string]string{}
+		}
+		job.Annotations["cronjob.kubernetes.io/instantiate"] = "manual"
+		if err := p.KubeClient.Create(ctx, job); err != nil {
+			return nil, err
+		}
+		return &apisv1.EnvResourceActionResponse{
+			Kind:            req.Kind,
+			Name:            req.Name,
+			Action:          req.Action,
+			CreatedResource: jobName,
+			Message:         fmt.Sprintf("Created Job %s from CronJob %s", jobName, req.Name),
+		}, nil
+	case "suspend", "resume":
+		suspend := req.Action == "suspend"
+		cj.Spec.Suspend = &suspend
+		if err := p.KubeClient.Update(ctx, cj); err != nil {
+			return nil, err
+		}
+		return &apisv1.EnvResourceActionResponse{
+			Kind:    req.Kind,
+			Name:    req.Name,
+			Action:  req.Action,
+			Message: fmt.Sprintf("Updated CronJob %s (suspend=%v)", req.Name, suspend),
+		}, nil
+	default:
+		return nil, bcode.ErrEnvResourceActionInvalid
+	}
+}
 
-	case "Job":
-		job := &batchv1.Job{}
-		if err := p.KubeClient.Get(ctx, key, job); err != nil {
+func (p *envServiceImpl) performJobAction(ctx context.Context, key k8stypes.NamespacedName, nsName string, now time.Time, req apisv1.EnvResourceActionRequest) (*apisv1.EnvResourceActionResponse, error) {
+	job := &batchv1.Job{}
+	if err := p.KubeClient.Get(ctx, key, job); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, bcode.ErrEnvResourceNotFound
+		}
+		return nil, err
+	}
+	switch req.Action {
+	case "rerun-job":
+		baseName := strings.Split(job.Name, "-rerun-")[0]
+		newName := truncateK8sName(baseName, "rerun-"+strconv.FormatInt(now.Unix(), 36))
+		tpl := *job.Spec.Template.DeepCopy()
+		for _, sysKey := range systemJobTemplateLabels {
+			delete(tpl.Labels, sysKey)
+		}
+		objLabels := copyStringMap(job.Labels)
+		for _, sysKey := range systemJobTemplateLabels {
+			delete(objLabels, sysKey)
+		}
+		cloned := &batchv1.Job{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:        newName,
+				Namespace:   nsName,
+				Labels:      objLabels,
+				Annotations: copyStringMap(job.Annotations),
+			},
+			Spec: batchv1.JobSpec{
+				Parallelism:             job.Spec.Parallelism,
+				Completions:             job.Spec.Completions,
+				ActiveDeadlineSeconds:   job.Spec.ActiveDeadlineSeconds,
+				BackoffLimit:            job.Spec.BackoffLimit,
+				TTLSecondsAfterFinished: job.Spec.TTLSecondsAfterFinished,
+				Template:                tpl,
+			},
+		}
+		if err := p.KubeClient.Create(ctx, cloned); err != nil {
+			return nil, err
+		}
+		return &apisv1.EnvResourceActionResponse{
+			Kind:            req.Kind,
+			Name:            req.Name,
+			Action:          req.Action,
+			CreatedResource: newName,
+			Message:         fmt.Sprintf("Created rerun Job %s", newName),
+		}, nil
+	case "delete-job":
+		if err := p.KubeClient.Delete(ctx, job, client.PropagationPolicy(metav1.DeletePropagationBackground)); err != nil {
 			if apierrors.IsNotFound(err) {
 				return nil, bcode.ErrEnvResourceNotFound
 			}
 			return nil, err
 		}
-		switch req.Action {
-		case "rerun-job":
-			baseName := strings.Split(job.Name, "-rerun-")[0]
-			newName := truncateK8sName(baseName, "rerun-"+strconv.FormatInt(now.Unix(), 36))
-			tpl := *job.Spec.Template.DeepCopy()
-			for _, sysKey := range systemJobTemplateLabels {
-				delete(tpl.Labels, sysKey)
-			}
-			objLabels := copyStringMap(job.Labels)
-			for _, sysKey := range systemJobTemplateLabels {
-				delete(objLabels, sysKey)
-			}
-			cloned := &batchv1.Job{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:        newName,
-					Namespace:   nsName,
-					Labels:      objLabels,
-					Annotations: copyStringMap(job.Annotations),
-				},
-				Spec: batchv1.JobSpec{
-					Parallelism:             job.Spec.Parallelism,
-					Completions:             job.Spec.Completions,
-					ActiveDeadlineSeconds:   job.Spec.ActiveDeadlineSeconds,
-					BackoffLimit:            job.Spec.BackoffLimit,
-					TTLSecondsAfterFinished: job.Spec.TTLSecondsAfterFinished,
-					Template:                tpl,
-				},
-			}
-			if err := p.KubeClient.Create(ctx, cloned); err != nil {
-				return nil, err
-			}
-			return &apisv1.EnvResourceActionResponse{
-				Kind:            req.Kind,
-				Name:            req.Name,
-				Action:          req.Action,
-				CreatedResource: newName,
-				Message:         fmt.Sprintf("Created rerun Job %s", newName),
-			}, nil
-		case "delete-job":
-			if err := p.KubeClient.Delete(ctx, job, client.PropagationPolicy(metav1.DeletePropagationBackground)); err != nil {
-				if apierrors.IsNotFound(err) {
-					return nil, bcode.ErrEnvResourceNotFound
-				}
-				return nil, err
-			}
-			return &apisv1.EnvResourceActionResponse{
-				Kind:    req.Kind,
-				Name:    req.Name,
-				Action:  req.Action,
-				Message: fmt.Sprintf("Deleted Job %s", req.Name),
-			}, nil
-		default:
-			return nil, bcode.ErrEnvResourceActionInvalid
-		}
-
+		return &apisv1.EnvResourceActionResponse{
+			Kind:    req.Kind,
+			Name:    req.Name,
+			Action:  req.Action,
+			Message: fmt.Sprintf("Deleted Job %s", req.Name),
+		}, nil
 	default:
 		return nil, bcode.ErrEnvResourceActionInvalid
 	}

@@ -192,8 +192,15 @@ func (e *envBindingServiceImpl) DeleteEnvBinding(ctx context.Context, appModel *
 	}
 	if env != nil {
 		var app v1beta1.Application
-		err = e.KubeClient.Get(ctx, types.NamespacedName{Namespace: env.Namespace, Name: appModel.Name}, &app)
-		if err == nil || !apierrors.IsNotFound(err) {
+		deployName := envBinding.AppDeployName
+		if deployName == "" {
+			deployName = appModel.Name
+		}
+		err = e.KubeClient.Get(ctx, types.NamespacedName{Namespace: env.Namespace, Name: deployName}, &app)
+		if err != nil && !apierrors.IsNotFound(err) {
+			return bcode.ErrApplicationEnvRefusedDelete
+		}
+		if err == nil && app.DeletionTimestamp == nil {
 			return bcode.ErrApplicationEnvRefusedDelete
 		}
 		if err := e.Store.Delete(ctx, &model.EnvBinding{AppPrimaryKey: appModel.PrimaryKey(), Name: envBinding.Name}); err != nil {

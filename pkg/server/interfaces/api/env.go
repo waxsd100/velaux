@@ -82,10 +82,13 @@ func (n *env) GetWebServiceRoute() *restful.WebService {
 		Doc("delete one env").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(n.RBACService.CheckPerm("environment", "delete")).
+		Filter(whenQueryBool("deleteNamespace", n.RBACService.CheckPerm("target", "delete"))).
+		Filter(whenQueryBool("deleteNamespace", withDefaultClusterLocal(n.RBACService.CheckPerm("cluster/namespace", "delete")))).
 		Param(ws.PathParameter("envName", "identifier of the environment").DataType("string")).
 		Param(ws.QueryParameter("deleteNamespace", "Also delete exclusive Dev targets and the underlying writable Dev Kubernetes namespace if unused").DataType("boolean").Required(false)).
 		Returns(200, "OK", apis.EmptyResponse{}).
 		Returns(400, "Bad Request", bcode.Bcode{}).
+		Returns(403, "Forbidden", bcode.Bcode{}).
 		Writes(apis.EmptyResponse{}))
 
 	ws.Route(ws.GET("/{envName}/secrets").To(n.listSecrets).

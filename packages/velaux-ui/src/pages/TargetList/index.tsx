@@ -160,6 +160,7 @@ class TargetList extends React.Component<Props, State> {
 
         <TableList
           list={scopedTo<Target>(targets, this.props.currentProject, (t: Target) => t.project?.name)}
+          userInfo={userInfo}
           updateTargetList={this.updateTargetList}
           changeISEdit={(is: boolean, record: Target) => {
             this.changeISEdit(is, record);

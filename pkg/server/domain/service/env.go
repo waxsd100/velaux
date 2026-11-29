@@ -86,6 +86,9 @@ func (p *envServiceImpl) DeleteEnv(ctx context.Context, envName string) error {
 		}
 		return err
 	}
+	if err := requireAuthorizedProject(ctx, env.Project); err != nil {
+		return err
+	}
 	// reset the labels
 	err := util.UpdateNamespace(ctx, p.KubeClient, env.Namespace, util.MergeOverrideLabels(map[string]string{
 		oam.LabelNamespaceOfEnvName:         "",
@@ -184,6 +187,9 @@ func (p *envServiceImpl) UpdateEnv(ctx context.Context, name string, req apisv1.
 	if err != nil {
 		klog.Errorf("check if env name exists failure %s", err.Error())
 		return nil, bcode.ErrEnvNotExisted
+	}
+	if err := requireAuthorizedProject(ctx, env.Project); err != nil {
+		return nil, err
 	}
 	if req.Alias != "" {
 		env.Alias = req.Alias

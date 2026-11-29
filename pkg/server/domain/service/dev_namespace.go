@@ -271,6 +271,9 @@ func (p *envServiceImpl) DeleteEnvWithOptions(ctx context.Context, envName strin
 		}
 		return err
 	}
+	if err := requireAuthorizedProject(ctx, env.Project); err != nil {
+		return err
+	}
 	if err := p.DeleteEnv(ctx, envName); err != nil {
 		return err
 	}

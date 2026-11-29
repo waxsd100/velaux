@@ -100,8 +100,10 @@ func (dt *Target) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(dt.targetCheckFilter).
 		Filter(dt.RbacService.CheckPerm("target", "delete")).
+		Filter(whenQueryBool("deleteNamespace", withDefaultClusterLocal(dt.RbacService.CheckPerm("cluster/namespace", "delete")))).
 		Param(ws.PathParameter("targetName", "identifier of the Target").DataType("string")).
 		Param(ws.QueryParameter("deleteNamespace", "Also delete the underlying writable Dev Kubernetes namespace if unused").DataType("boolean").Required(false)).
+		Returns(403, "Forbidden", bcode.Bcode{}).
 		Writes(apis.EmptyResponse{}).Do(returns200, returns500))
 
 	ws.Filter(authCheckFilter)

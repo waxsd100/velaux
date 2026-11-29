@@ -8,13 +8,15 @@ import Permission from '../../../../components/Permission';
 import { Translation } from '../../../../components/Translation';
 import i18n from '../../../../i18n';
 import './index.less';
-import type { Project, Target } from '@velaux/data';
+import type { LoginUserInfo, Project, Target } from '@velaux/data';
 import { locale } from '../../../../utils/locale';
+import { checkPermission } from '../../../../utils/permission';
 
 import { Link } from 'dva/router';
 
 type Props = {
   list?: Target[];
+  userInfo?: LoginUserInfo;
   updateTargetList: () => void;
   changeISEdit: (param: boolean, record: Target) => void;
 };
@@ -108,7 +110,12 @@ class TableList extends Component<Props> {
                   onClick={() => {
                     const nsName = record?.cluster?.namespace || '';
                     const isLocal = !record?.cluster?.clusterName || record.cluster.clusterName === 'local';
-                    const canDeleteNs = isLocal && nsName.startsWith('dev-');
+                    const hasNsDeletePerm = checkPermission(
+                      { resource: 'cluster:local/namespace:*', action: 'delete' },
+                      '',
+                      this.props.userInfo
+                    );
+                    const canDeleteNs = isLocal && nsName.startsWith('dev-') && hasNsDeletePerm;
                     let deleteNs = canDeleteNs;
                     Dialog.confirm({
                       type: 'confirm',

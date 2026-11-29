@@ -1143,10 +1143,30 @@ func (p *rbacServiceImpl) CheckPerm(resource string, actions ...string) func(req
 			return
 		}
 
-		// multiple method for get the project name.
-		getProjectName := func() string {
+		// Resolve project name from authoritative path resources before falling back
+		// to collection-level query parameters (?project= / ?projectName=), preventing
+		// cross-project query-parameter spoofing on path-addressed App/Env routes.
+		resolveProjectName := func() string {
 			if value := req.PathParameter("projectName"); value != "" {
 				return value
+			}
+			if appName := req.PathParameter(ResourceMaps["project"].subResources["application"].pathName); appName != "" {
+				if p.Store != nil {
+					app := &model.Application{Name: appName}
+					if err := p.Store.Get(req.Request.Context(), app); err == nil {
+						return app.Project
+					}
+				}
+				return ""
+			}
+			if envName := req.PathParameter(ResourceMaps["project"].subResources["environment"].pathName); envName != "" {
+				if p.Store != nil {
+					env := &model.Env{Name: envName}
+					if err := p.Store.Get(req.Request.Context(), env); err == nil {
+						return env.Project
+					}
+				}
+				return ""
 			}
 			if value := req.QueryParameter("project"); value != "" {
 				return value
@@ -1154,32 +1174,20 @@ func (p *rbacServiceImpl) CheckPerm(resource string, actions ...string) func(req
 			if value := req.QueryParameter("projectName"); value != "" {
 				return value
 			}
-			if appName := req.PathParameter(ResourceMaps["project"].subResources["application"].pathName); appName != "" {
-				app := &model.Application{Name: appName}
-				if err := p.Store.Get(req.Request.Context(), app); err == nil {
-					return app.Project
-				}
-			}
-			if envName := req.PathParameter(ResourceMaps["project"].subResources["environment"].pathName); envName != "" {
-				env := &model.Env{Name: envName}
-				if err := p.Store.Get(req.Request.Context(), env); err == nil {
-					return env.Project
-				}
-			}
 			return ""
 		}
 
+		projectName := resolveProjectName()
 		ra := &RequestResourceAction{}
 		ra.SetResourceWithName(path, func(name string) string {
 			if name == ResourceMaps["project"].pathName {
-				return getProjectName()
+				return projectName
 			}
 			return req.PathParameter(name)
 		})
 		ra.SetActions(actions)
 
 		// get user's perm list.
-		projectName := getProjectName()
 		permissions, err := p.GetUserPermissions(req.Request.Context(), user, projectName, true)
 		if err != nil {
 			klog.Errorf("get user's perm policies failure %s, user is %s", err.Error(), user.Name)

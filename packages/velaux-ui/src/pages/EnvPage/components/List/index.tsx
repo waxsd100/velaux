@@ -78,6 +78,37 @@ class TableList extends Component<Props, State> {
     }
   };
 
+  canDeleteDevNamespace = (nsName: string) => {
+    if (!nsName.startsWith('dev-')) {
+      return false;
+    }
+    const { userInfo } = this.props;
+    return (
+      checkPermission({ resource: 'target:*', action: 'delete' }, '', userInfo) &&
+      checkPermission({ resource: 'cluster:local/namespace:*', action: 'delete' }, '', userInfo)
+    );
+  };
+
+  canCleanupEnvApps = (projectName?: string) => {
+    if (!projectName) {
+      return false;
+    }
+    const { userInfo } = this.props;
+    return (
+      checkPermission({ resource: `project:${projectName}/application:*`, action: 'delete' }, projectName, userInfo) &&
+      checkPermission(
+        { resource: `project:${projectName}/application:*/envBinding:*`, action: 'recycle' },
+        projectName,
+        userInfo
+      ) &&
+      checkPermission(
+        { resource: `project:${projectName}/application:*/envBinding:*`, action: 'delete' },
+        projectName,
+        userInfo
+      )
+    );
+  };
+
   onDelete = (record: Env, deleteNamespace?: boolean) => {
     const envName = record.name || '';
     deleteEnv({ name: envName, deleteNamespace }, true)
@@ -88,7 +119,7 @@ class TableList extends Component<Props, State> {
         }
       })
       .catch(async (err: APIError) => {
-        if (err && err.BusinessCode === ERR_ENV_HAS_APPS) {
+        if (err && err.BusinessCode === ERR_ENV_HAS_APPS && this.canCleanupEnvApps(record.project?.name)) {
           const appRes: { applications?: ApplicationBase[] } | undefined = await getApplicationList({
             env: envName,
             project: record.project?.name,
@@ -97,8 +128,8 @@ class TableList extends Component<Props, State> {
           if (apps.length > 0) {
             const appNames = apps.map((a) => (a.alias ? `${a.alias} (${a.name})` : a.name)).join(', ');
             const nsName = record.namespace || '';
-            const canDeleteNs = nsName.startsWith('dev-');
-            let cascadeNs = deleteNamespace !== undefined ? deleteNamespace : canDeleteNs;
+            const canDeleteNs = this.canDeleteDevNamespace(nsName);
+            let cascadeNs = canDeleteNs && (deleteNamespace !== undefined ? deleteNamespace : true);
             Dialog.confirm({
               type: 'confirm',
               title: i18n.t('Clean Up Applications & Delete Environment').toString(),
@@ -271,7 +302,7 @@ class TableList extends Component<Props, State> {
                   danger
                   onClick={() => {
                     const nsName = record.namespace || '';
-                    const canDeleteNs = nsName.startsWith('dev-');
+                    const canDeleteNs = this.canDeleteDevNamespace(nsName);
                     let deleteNs = canDeleteNs;
                     Dialog.confirm({
                       type: 'confirm',

@@ -63,6 +63,9 @@ func (c *applicationServiceImpl) ForceDeleteApplication(ctx context.Context, app
 	if app == nil || app.IsReadOnly() {
 		return bcode.ErrApplicationRefusedDelete
 	}
+	if err := requireAuthorizedProject(ctx, app.Project); err != nil {
+		return err
+	}
 	crs, err := c.GetApplicationCR(ctx, app)
 	if err != nil {
 		return err

@@ -716,6 +716,8 @@ class ApplicationConfig extends Component<Props, State> {
             </div>
             <EnvironmentList
               appName={appName}
+              projectName={applicationDetail?.project?.name}
+              readOnly={applicationDetail?.readOnly}
               envbinding={envbinding || []}
               applicationAllStatus={(this.props.applicationAllStatus || []) as EnvironmentStatus[]}
               dispatch={this.props.dispatch}

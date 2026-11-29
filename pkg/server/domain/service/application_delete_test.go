@@ -225,3 +225,33 @@ func TestDeleteComponent_AutoSyncsDevClusterAndPreventsDeadlock(t *testing.T) {
 	// Now plain DeleteApplication succeeds immediately without 10019 deadlock!
 	require.NoError(t, appSvc.DeleteApplication(ctx, appModel))
 }
+
+func TestDeleteWhileFinalizerTerminating(t *testing.T) {
+	ctx := context.Background()
+	terminatingCR := &v1beta1.Application{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       "terminating-app",
+			Namespace:  "dev-robopolice",
+			Finalizers: []string{"vela.io/tracked-resource-gc-finalizer"},
+		},
+		Spec: v1beta1.ApplicationSpec{
+			Components: []common.ApplicationComponent{{Name: "web", Type: "webservice"}},
+		},
+	}
+	appSvc, store, cli := setupAppDeleteTestServices(t, terminatingCR)
+	require.NoError(t, store.Add(ctx, &model.Env{Name: "dev-robopolice", Namespace: "dev-robopolice", Project: "robopolice"}))
+	appModel := &model.Application{Name: "terminating-app", Project: "robopolice"}
+	require.NoError(t, store.Add(ctx, appModel))
+	require.NoError(t, store.Add(ctx, &model.EnvBinding{AppPrimaryKey: "terminating-app", Name: "dev-robopolice", AppDeployName: "terminating-app"}))
+
+	// Recycle sets DeletionTimestamp != nil while finalizer keeps CR in etcd.
+	require.NoError(t, cli.Delete(ctx, terminatingCR))
+	var checkCR v1beta1.Application
+	require.NoError(t, cli.Get(ctx, k8stypes.NamespacedName{Namespace: "dev-robopolice", Name: "terminating-app"}, &checkCR))
+	require.NotNil(t, checkCR.DeletionTimestamp)
+
+	// Both DeleteEnvBinding and DeleteApplication must succeed without 10020 / 10019 deadlock while finalizer finishes GC!
+	require.NoError(t, appSvc.EnvBindingService.DeleteEnvBinding(ctx, appModel, "dev-robopolice"))
+	require.NoError(t, store.Add(ctx, &model.EnvBinding{AppPrimaryKey: "terminating-app", Name: "dev-robopolice", AppDeployName: "terminating-app"}))
+	require.NoError(t, appSvc.DeleteApplication(ctx, appModel))
+}

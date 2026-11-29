@@ -1,11 +1,12 @@
-import { Button } from '@alifd/next';
+import { Button, Dialog, Message } from '@alifd/next';
 import { connect } from 'dva';
 import { Link, routerRedux } from 'dva/router';
 import React, { useState } from 'react';
 import { RelativeTime } from '../../components/RelativeTime';
-import { AiOutlineDown, AiOutlineEnvironment, AiOutlineEye, AiOutlineRight } from 'react-icons/ai';
+import { AiOutlineDelete, AiOutlineDown, AiOutlineEnvironment, AiOutlineEye, AiOutlineReload, AiOutlineRight } from 'react-icons/ai';
 
 import type { ApplicationDetail, EnvBinding } from '@velaux/data';
+import { deleteApplicationEnvbinding, recycleApplicationEnvbinding } from '../../api/application';
 import Empty from '../../components/Empty';
 import { If } from '../../components/If';
 import Permission from '../../components/Permission';
@@ -14,7 +15,9 @@ import { RowAction } from '../../components/RowAction';
 import '../../components/RowList';
 import { StatusBadge } from '../../components/StatusBadge';
 import { Translation } from '../../components/Translation';
+import i18n from '../../i18n';
 import AddAndEditEnvBind from '../../layout/Application/components/AddAndEditEnvBind';
+import { locale } from '../../utils/locale';
 import type { EnvironmentStatus } from '../ApplicationList/components/AppStatus/health';
 import {
   healthLabels,
@@ -63,6 +66,8 @@ const ApplicationEnvironments = (props: Props) => {
       </If>
       <EnvironmentList
         appName={appName}
+        projectName={projectName}
+        readOnly={applicationDetail?.readOnly}
         envbinding={envbinding}
         applicationAllStatus={applicationAllStatus}
         dispatch={dispatch}
@@ -87,15 +92,51 @@ export default connect((store: any) => ({ ...store.application }))(ApplicationEn
 // health, each expanding to its targets; its name opens the env's live view.
 export const EnvironmentList = (props: {
   appName: string;
+  projectName?: string;
+  readOnly?: boolean;
   envbinding: EnvBinding[];
   applicationAllStatus: EnvironmentStatus[];
   dispatch: (action: any) => void;
 }) => {
-  const { appName, envbinding, applicationAllStatus, dispatch } = props;
+  const { appName, projectName = '', readOnly, envbinding, applicationAllStatus, dispatch } = props;
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const summary = summariseStatuses(applicationAllStatus);
   const paused = pausedEnvs(applicationAllStatus);
   const toggle = (name: string) => setOpen({ ...open, [name]: !open[name] });
+  const refreshAll = () => {
+    dispatch({ type: 'application/getApplicationEnvbinding', payload: { appName } });
+    dispatch({ type: 'application/getApplicationWorkflows', payload: { appName } });
+    dispatch({ type: 'application/getApplicationPolicies', payload: { appName } });
+    dispatch({ type: 'application/getApplicationAllStatus', payload: { appName } });
+  };
+  const onRecycleEnv = (envName: string) => {
+    Dialog.confirm({
+      type: 'confirm',
+      content: i18n.t('Are you sure you want to recycle the application form this environment?').toString(),
+      locale: locale().Dialog,
+      onOk: () =>
+        recycleApplicationEnvbinding({ appName, envName }).then((re) => {
+          if (re) {
+            Message.success(i18n.t('Recycle application environment success').toString());
+            refreshAll();
+          }
+        }),
+    });
+  };
+  const onDeleteBinding = (envName: string) => {
+    Dialog.confirm({
+      type: 'confirm',
+      content: i18n.t('Are you sure you want to delete the current environment binding?').toString(),
+      locale: locale().Dialog,
+      onOk: () =>
+        deleteApplicationEnvbinding({ appName, envName }).then((re) => {
+          if (re) {
+            Message.success(i18n.t('Environment binding deleted successfully').toString());
+            refreshAll();
+          }
+        }),
+    });
+  };
   if (envbinding.length === 0) {
     return null;
   }
@@ -123,6 +164,7 @@ export const EnvironmentList = (props: {
       {envbinding.map((binding) => {
         const env = summary.envs?.find((e) => e.env === binding.name);
         const health = env?.health || 'undeployed';
+        const isDeployed = Boolean(env);
         const expanded = !!open[binding.name];
         const view = () => dispatch(routerRedux.push(`/applications/${appName}/envbinding/${binding.name}/status`));
         return (
@@ -167,6 +209,38 @@ export const EnvironmentList = (props: {
               </span>
               <span className="row-list-actions">
                 <RowAction icon={<AiOutlineEye />} label="Open" onClick={view} />
+                {!readOnly && isDeployed && (
+                  <Permission
+                    request={{
+                      resource: `project:${projectName || '?'}/application:${appName}/envBinding:${binding.name}`,
+                      action: 'recycle',
+                    }}
+                    project={projectName || '?'}
+                  >
+                    <RowAction
+                      icon={<AiOutlineReload />}
+                      label="Recycle"
+                      danger
+                      onClick={() => onRecycleEnv(binding.name)}
+                    />
+                  </Permission>
+                )}
+                {!readOnly && !isDeployed && (
+                  <Permission
+                    request={{
+                      resource: `project:${projectName || '?'}/application:${appName}/envBinding:${binding.name}`,
+                      action: 'delete',
+                    }}
+                    project={projectName || '?'}
+                  >
+                    <RowAction
+                      icon={<AiOutlineDelete />}
+                      label="Delete"
+                      danger
+                      onClick={() => onDeleteBinding(binding.name)}
+                    />
+                  </Permission>
+                )}
               </span>
             </div>
             {expanded && (

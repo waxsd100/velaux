@@ -1264,7 +1264,7 @@ func (c *applicationServiceImpl) DeleteApplication(ctx context.Context, app *mod
 	if err != nil {
 		return err
 	}
-	if len(crs) > 0 {
+	if len(crs) > 0 && !c.allCRsTerminatingInWritableDev(ctx, app, crs) {
 		return bcode.ErrApplicationRefusedDelete
 	}
 	return c.deleteApplicationStoreRecords(ctx, app)

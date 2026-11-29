@@ -8,6 +8,10 @@ export interface EnvVarEntry {
       name: string;
       key: string;
     };
+    configMapKeyRef?: {
+      name: string;
+      key: string;
+    };
   };
 }
 

@@ -36,6 +36,13 @@ import { checkName } from '../../../../utils/common';
 import { locale } from '../../../../utils/locale';
 import { transComponentDefinitions } from '../../../../utils/utils';
 import {
+  buildEnvRefCatalog,
+  countEnvReferencesInList,
+  mergeResolvedEnvVars,
+  resolveEnvList,
+} from '../../../../utils/envRefs';
+import type { EnvRefCatalog, EnvRefComponentInput } from '../../../../utils/envRefs';
+import {
   SERVICE_ADDONS,
   SERVICE_CATALOG,
   detectDatabaseServices,
@@ -47,11 +54,12 @@ import {
   parseServiceAddonsFromProperties,
 } from '../../../../utils/serviceAutofill';
 import type { DetectedService, EnvVarEntry } from '../../../../utils/serviceAutofill';
+import EnvRefEditorDialog from '../EnvRefEditorDialog';
 import ServiceExtensionsDialog from '../ServiceExtensionsDialog';
 
 import './index.less';
 import '../ComponentList/index.less';
-import { AiOutlineAppstoreAdd, AiOutlineLink, AiOutlinePlus } from 'react-icons/ai';
+import { AiOutlineAppstoreAdd, AiOutlineLink, AiOutlinePlus, AiOutlineSwap } from 'react-icons/ai';
 import type { ComponentDependency } from '@velaux/data';
 import type { DependencyItem } from '../../../../utils/dependencies';
 
@@ -94,10 +102,12 @@ type State = {
   loading: boolean;
   propertiesMode: string;
   propertiesVersion: number;
+  siblingComponents: EnvRefComponentInput[];
   detectedServices: DetectedService[];
   envSecrets: EnvSecretItem[];
   selectedSecretName: string;
   visibleServiceExtensions: boolean;
+  visibleEnvRefEditor: boolean;
 };
 
 @connect()
@@ -113,10 +123,12 @@ class ComponentDialog extends React.Component<Props, State> {
       loading: true,
       propertiesMode: 'native',
       propertiesVersion: 0,
+      siblingComponents: [],
       detectedServices: [],
       envSecrets: [],
       selectedSecretName: '',
       visibleServiceExtensions: false,
+      visibleEnvRefEditor: false,
     };
     this.uiSchemaRef = React.createRef();
   }
@@ -127,10 +139,18 @@ class ComponentDialog extends React.Component<Props, State> {
       const siblings = components.filter((c) => c.name !== componentName);
       Promise.all(siblings.map((c) => getApplicationComponent(appName, c.name).catch(() => undefined))).then(
         (details) => {
-          const valid = details
+          const valid: EnvRefComponentInput[] = details
             .filter(Boolean)
-            .map((d: any) => ({ name: d.name, properties: d.properties }));
-          this.setState({ detectedServices: detectDatabaseServices(valid) });
+            .map((d: any) => ({
+              name: d.name,
+              alias: d.alias,
+              description: d.description,
+              properties: d.properties,
+            }));
+          this.setState({
+            siblingComponents: valid,
+            detectedServices: detectDatabaseServices(valid),
+          });
         }
       );
     }
@@ -150,6 +170,10 @@ class ComponentDialog extends React.Component<Props, State> {
     }
   };
 
+  getEnvRefCatalog = (): EnvRefCatalog => {
+    return buildEnvRefCatalog(this.state.siblingComponents, this.state.envSecrets, this.props.appName);
+  };
+
   applyAutoFillEnvVars = (additions: EnvVarEntry[], sourceLabel: string) => {
     const current = this.field.getValue('properties');
     const baseProps: Record<string, any> = current && typeof current === 'object' ? _.cloneDeep(current) : {};
@@ -162,6 +186,85 @@ class ComponentDialog extends React.Component<Props, State> {
     this.field.setValue('properties', baseProps);
     this.setState((prev) => ({ propertiesVersion: prev.propertiesVersion + 1 }));
     Message.success(`${i18n.t('Auto-filled environment variables').toString()}: ${sourceLabel} (+${addedCount})`);
+  };
+
+  handleApplyEnvRefEditor = (result: {
+    env: EnvVarEntry[];
+    overwrite: boolean;
+    referencedComponents: string[];
+    addDependsOn: boolean;
+  }) => {
+    const current = this.field.getValue('properties');
+    const baseProps: Record<string, any> = current && typeof current === 'object' ? _.cloneDeep(current) : {};
+    const { merged, addedCount, updatedCount } = mergeResolvedEnvVars(baseProps.env, result.env, result.overwrite);
+    baseProps.env = merged;
+    this.field.setValue('properties', baseProps);
+
+    if (result.addDependsOn && result.referencedComponents.length > 0) {
+      const existingDeps: string[] = Array.isArray(this.field.getValue('dependsOn'))
+        ? this.field.getValue('dependsOn')
+        : [];
+      const nextDeps = Array.from(new Set([...existingDeps, ...result.referencedComponents]));
+      this.field.setValue('dependsOn', nextDeps);
+    }
+
+    this.setState((prev) => ({
+      visibleEnvRefEditor: false,
+      propertiesVersion: prev.propertiesVersion + 1,
+    }));
+
+    const parts: string[] = [];
+    if (addedCount > 0) {
+      parts.push(`+${addedCount}`);
+    }
+    if (updatedCount > 0) {
+      parts.push(`↻${updatedCount}`);
+    }
+    Message.success(
+      `${i18n.t('Applied resolved environment variables').toString()}${parts.length > 0 ? ` (${parts.join(', ')})` : ''}`
+    );
+  };
+
+  resolvePropertiesEnvRefs = (
+    rawProperties: any
+  ): { ok: boolean; properties: any; resolvedCount: number } => {
+    if (!rawProperties || typeof rawProperties !== 'object' || !Array.isArray(rawProperties.env)) {
+      return { ok: true, properties: rawProperties, resolvedCount: 0 };
+    }
+    if (countEnvReferencesInList(rawProperties.env) === 0) {
+      return { ok: true, properties: rawProperties, resolvedCount: 0 };
+    }
+    const res = resolveEnvList(rawProperties.env, this.getEnvRefCatalog());
+    if (res.unresolved.length > 0) {
+      const details = res.unresolved
+        .slice(0, 3)
+        .map((u) => `${u.envName}: ${u.raw} (${u.reason})`)
+        .join('; ');
+      Message.error({
+        duration: 6000,
+        title: i18n.t('Unresolved reference variables').toString(),
+        content: details,
+      });
+      return { ok: false, properties: rawProperties, resolvedCount: 0 };
+    }
+    const nextProps = _.cloneDeep(rawProperties);
+    nextProps.env = res.env;
+    return { ok: true, properties: nextProps, resolvedCount: res.resolvedCount };
+  };
+
+  handleResolveInlineRefs = () => {
+    const current = this.field.getValue('properties');
+    const outcome = this.resolvePropertiesEnvRefs(current);
+    if (!outcome.ok) {
+      return;
+    }
+    if (outcome.resolvedCount > 0) {
+      this.field.setValue('properties', outcome.properties);
+      this.setState((prev) => ({ propertiesVersion: prev.propertiesVersion + 1 }));
+      Message.success(
+        `${i18n.t('Resolved reference variables').toString()} (${outcome.resolvedCount})`
+      );
+    }
   };
 
   loadExpressionEnv = async () => {
@@ -275,13 +378,17 @@ class ComponentDialog extends React.Component<Props, State> {
       }
       const { appName = '', temporaryTraitList = [] } = this.props;
       const { name, alias = '', description = '', properties, dependsOn = [] } = values;
+      const resolved = this.resolvePropertiesEnvRefs(properties);
+      if (!resolved.ok) {
+        return;
+      }
       const componentType = joinType(values.componentType || '', this.field.getValue('componentVersion'));
       const params: ApplicationComponentConfig = {
         name,
         alias,
         description,
         componentType,
-        properties: JSON.stringify(properties),
+        properties: JSON.stringify(resolved.properties),
       };
 
       const traitLists = _.cloneDeep(temporaryTraitList);
@@ -423,13 +530,17 @@ class ComponentDialog extends React.Component<Props, State> {
       }
       const { appName = '', componentName = '' } = this.props;
       const { name, alias = '', description = '', properties, dependsOn = [] } = values;
+      const resolved = this.resolvePropertiesEnvRefs(properties);
+      if (!resolved.ok) {
+        return;
+      }
       const componentType = joinType(values.componentType || '', this.field.getValue('componentVersion'));
       const params: ApplicationComponentConfig = {
         name,
         alias,
         description,
         componentType,
-        properties: JSON.stringify(properties),
+        properties: JSON.stringify(resolved.properties),
         dependsOn,
       };
       this.setState({ isUpdateComponentLoading: true });
@@ -729,56 +840,78 @@ class ComponentDialog extends React.Component<Props, State> {
                           </div>
                         );
                       })()}
-                    {(this.state.detectedServices.length > 0 || this.state.envSecrets.length > 0) && (
-                      <div className="component-autofill-bar" style={{ width: '100%' }}>
-                        <span className="component-autofill-label">
-                          <Translation>Auto-fill Env</Translation>:
-                        </span>
-                        {this.state.detectedServices.map((svc) => (
-                          <Button
-                            key={svc.componentName}
-                            size="small"
-                            onClick={() => this.applyAutoFillEnvVars(svc.envVars, svc.label)}
-                          >
-                            <AiOutlinePlus style={{ marginRight: 4 }} />
-                            {svc.label}
-                          </Button>
-                        ))}
-                        {this.state.envSecrets.length > 0 && (
-                          <span className="component-autofill-secret">
-                            <Select
-                              size="small"
-                              style={{ minWidth: 190 }}
-                              value={this.state.selectedSecretName}
-                              onChange={(v) => this.setState({ selectedSecretName: v })}
-                              dataSource={this.state.envSecrets.map((s) => ({
-                                label: `${s.name} (${s.keys.length})`,
-                                value: s.name,
-                              }))}
-                              locale={locale().Select}
-                            />
+                    {(() => {
+                      const currentProps = this.field.getValue('properties') || this.state.editComponent?.properties;
+                      const pendingRefCount = countEnvReferencesInList(currentProps?.env);
+                      return (
+                        <div className="component-autofill-bar" style={{ width: '100%' }}>
+                          <span className="component-autofill-label">
+                            <Translation>Auto-fill Env</Translation>:
+                          </span>
+                          {this.state.detectedServices.map((svc) => (
                             <Button
+                              key={svc.componentName}
                               size="small"
-                              type="secondary"
-                              onClick={() => {
-                                const sec = this.state.envSecrets.find((s) => s.name === this.state.selectedSecretName);
-                                if (!sec) {
-                                  return;
-                                }
-                                const entries: EnvVarEntry[] = sec.keys.map((k) => ({
-                                  name: k,
-                                  valueFrom: { secretKeyRef: { name: sec.name, key: k } },
-                                }));
-                                this.applyAutoFillEnvVars(entries, sec.name);
-                              }}
+                              onClick={() => this.applyAutoFillEnvVars(svc.envVars, svc.label)}
                             >
                               <AiOutlinePlus style={{ marginRight: 4 }} />
-                              <Translation>Add Secret Keys</Translation>
+                              {svc.label}
                             </Button>
-                          </span>
-                        )}
-                      </div>
-                    )}
+                          ))}
+                          {this.state.envSecrets.length > 0 && (
+                            <span className="component-autofill-secret">
+                              <Select
+                                size="small"
+                                style={{ minWidth: 190 }}
+                                value={this.state.selectedSecretName}
+                                onChange={(v) => this.setState({ selectedSecretName: v })}
+                                dataSource={this.state.envSecrets.map((s) => ({
+                                  label: `${s.name} (${s.keys.length})`,
+                                  value: s.name,
+                                }))}
+                                locale={locale().Select}
+                              />
+                              <Button
+                                size="small"
+                                type="secondary"
+                                onClick={() => {
+                                  const sec = this.state.envSecrets.find((s) => s.name === this.state.selectedSecretName);
+                                  if (!sec) {
+                                    return;
+                                  }
+                                  const entries: EnvVarEntry[] = sec.keys.map((k) => ({
+                                    name: k,
+                                    valueFrom: { secretKeyRef: { name: sec.name, key: k } },
+                                  }));
+                                  this.applyAutoFillEnvVars(entries, sec.name);
+                                }}
+                              >
+                                <AiOutlinePlus style={{ marginRight: 4 }} />
+                                <Translation>Add Secret Keys</Translation>
+                              </Button>
+                            </span>
+                          )}
+                          <Button
+                            size="small"
+                            type="primary"
+                            onClick={() => this.setState({ visibleEnvRefEditor: true })}
+                          >
+                            <AiOutlineSwap style={{ marginRight: 4 }} />
+                            <Translation>{'${{...}} Refs / .env'}</Translation>
+                          </Button>
+                          {pendingRefCount > 0 && (
+                            <Button
+                              size="small"
+                              className="component-resolve-refs-btn"
+                              onClick={this.handleResolveInlineRefs}
+                            >
+                              <AiOutlineSwap style={{ marginRight: 4 }} />
+                              <Translation>{'Resolve ${{...}} now'}</Translation> ({pendingRefCount})
+                            </Button>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <DefinitionPropertiesForm
                       key={this.state.propertiesVersion}
                       context={{ project: this.props.project, appName: this.props.appName }}
@@ -806,6 +939,12 @@ class ComponentDialog extends React.Component<Props, State> {
             </Card>
           </AwaitingType>
         </Form>
+        <EnvRefEditorDialog
+          visible={this.state.visibleEnvRefEditor}
+          catalog={this.getEnvRefCatalog()}
+          onClose={() => this.setState({ visibleEnvRefEditor: false })}
+          onApply={this.handleApplyEnvRefEditor}
+        />
         {isEditComponent && this.props.appName && this.props.componentName && (
           <ServiceExtensionsDialog
             visible={this.state.visibleServiceExtensions}

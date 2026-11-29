@@ -91,6 +91,7 @@ type ApplicationService interface {
 	CreateApplication(context.Context, apisv1.CreateApplicationRequest) (*apisv1.ApplicationBase, error)
 	UpdateApplication(context.Context, *model.Application, apisv1.UpdateApplicationRequest) (*apisv1.ApplicationBase, error)
 	DeleteApplication(ctx context.Context, app *model.Application) error
+	ForceDeleteApplication(ctx context.Context, app *model.Application) error
 	Deploy(ctx context.Context, app *model.Application, req apisv1.ApplicationDeployRequest) (*apisv1.ApplicationDeployResponse, error)
 	GetApplicationComponent(ctx context.Context, app *model.Application, componentName string) (*model.ApplicationComponent, error)
 	ListComponents(ctx context.Context, app *model.Application, op apisv1.ListApplicationComponentOptions) ([]*apisv1.ComponentBase, error)
@@ -519,7 +520,11 @@ func (c *applicationServiceImpl) GetApplicationCR(ctx context.Context, appModel 
 	}
 	for _, env := range envbindings {
 		var app v1beta1.Application
-		err := c.KubeClient.Get(ctx, types.NamespacedName{Namespace: env.AppDeployNamespace, Name: env.AppDeployName}, &app)
+		deployName := env.AppDeployName
+		if deployName == "" {
+			deployName = appModel.Name
+		}
+		err := c.KubeClient.Get(ctx, types.NamespacedName{Namespace: env.AppDeployNamespace, Name: deployName}, &app)
 		if err != nil && !apierrors.IsNotFound(err) {
 			return nil, err
 		}
@@ -1262,6 +1267,10 @@ func (c *applicationServiceImpl) DeleteApplication(ctx context.Context, app *mod
 	if len(crs) > 0 {
 		return bcode.ErrApplicationRefusedDelete
 	}
+	return c.deleteApplicationStoreRecords(ctx, app)
+}
+
+func (c *applicationServiceImpl) deleteApplicationStoreRecords(ctx context.Context, app *model.Application) error {
 	// query all components to deleted
 	components, err := c.ListComponents(ctx, app, apisv1.ListApplicationComponentOptions{})
 	if err != nil {
@@ -1300,7 +1309,7 @@ func (c *applicationServiceImpl) DeleteApplication(ctx context.Context, app *mod
 
 	for _, policy := range policies {
 		err := c.Store.Delete(ctx, &model.ApplicationPolicy{AppPrimaryKey: app.PrimaryKey(), Name: policy.Name})
-		if err != nil && errors.Is(err, datastore.ErrRecordNotExist) {
+		if err != nil && !errors.Is(err, datastore.ErrRecordNotExist) {
 			klog.Errorf("delete policy %s in appUtil %s failure %s", policy.Name, app.Name, err.Error())
 		}
 	}
@@ -1584,6 +1593,7 @@ func (c *applicationServiceImpl) DeleteComponent(ctx context.Context, app *model
 	if err := repository.UpdateAppEnvWorkflow(ctx, c.KubeClient, c.Store, app); err != nil {
 		return bcode.ErrEnvBindingUpdateWorkflow
 	}
+	c.syncDevClusterOnComponentDelete(ctx, app, component.Name)
 	return nil
 }
 

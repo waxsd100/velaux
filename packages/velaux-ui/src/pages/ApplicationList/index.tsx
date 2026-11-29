@@ -1,4 +1,4 @@
-import { Message, Loading, Button } from '@alifd/next';
+import { Loading, Button } from '@alifd/next';
 import { connect } from 'dva';
 import React, { Component } from 'react';
 import type { HealthFilter } from './components/AppStatus/health';
@@ -7,7 +7,7 @@ import { HealthChips } from './components/HealthChips';
 import { visibleLabels } from '../../utils/appMeta';
 
 import { projectChanged, scopedTo } from '../../utils/currentProject';
-import { deleteApplication } from '../../api/application';
+import { deleteApplicationWithConfirm } from '../../utils/deleteApp';
 import { If } from '../../components/If';
 import { ListTitle } from '../../components/ListTitle';
 import Permission from '../../components/Permission';
@@ -125,11 +125,8 @@ class Application extends Component<Props, State> {
   };
 
   onDeleteApp = (name: string) => {
-    deleteApplication({ name: name }).then((re) => {
-      if (re) {
-        Message.success('Application deleted successfully');
-        this.getApplications({});
-      }
+    deleteApplicationWithConfirm(name, () => {
+      this.getApplications({});
     });
   };
 

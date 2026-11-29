@@ -5,6 +5,13 @@ import React, { Component } from 'react';
 import { RowAction } from '../../../../components/RowAction';
 import { AiOutlineDelete, AiOutlineEdit, AiOutlineLock } from 'react-icons/ai';
 
+import {
+  deleteApplication,
+  deleteApplicationEnvbinding,
+  getApplicationEnvbinding,
+  getApplicationList,
+  recycleApplicationEnvbinding,
+} from '../../../../api/application';
 import { deleteEnv } from '../../../../api/env';
 import { AliasName } from '../../../../components/AliasName';
 import EnvSecretsPanel from '../../../../components/EnvSecretsPanel';
@@ -13,9 +20,14 @@ import Permission from '../../../../components/Permission';
 import { Translation } from '../../../../components/Translation';
 import i18n from '../../../../i18n';
 import './index.less';
-import type { Env, NameAlias, Project, LoginUserInfo } from '@velaux/data';
+import type { ApplicationBase, Env, EnvBinding, NameAlias, Project, LoginUserInfo } from '@velaux/data';
+import type { APIError } from '../../../../utils/errors';
+import { handleError } from '../../../../utils/errors';
 import { locale } from '../../../../utils/locale';
 import { checkPermission } from '../../../../utils/permission';
+
+const ERR_ENV_HAS_APPS = 11005;
+const ERR_APP_NOT_DEPLOYED = 10031;
 
 type Props = {
   list?: Env[];
@@ -33,13 +45,76 @@ type State = {
 class TableList extends Component<Props, State> {
   state: State = {};
 
-  onDelete = (record: Env) => {
-    deleteEnv({ name: record.name || '' }).then((re) => {
-      if (re) {
-        Message.success('Environment deleted successfully');
-        this.props.updateEnvList();
+  cascadeDeleteEnvApps = async (record: Env, apps: ApplicationBase[]) => {
+    const envName = record.name || '';
+    for (const app of apps) {
+      const ebRes: { envBindings?: EnvBinding[] } | undefined = await getApplicationEnvbinding({ appName: app.name });
+      const bindings = ebRes?.envBindings || [];
+      if (bindings.length <= 1) {
+        const deleted = await deleteApplication({ name: app.name, force: true });
+        if (!deleted) {
+          return;
+        }
+      } else {
+        try {
+          await recycleApplicationEnvbinding({ appName: app.name, envName }, true);
+        } catch (recycleErr: any) {
+          const apiErr = recycleErr as APIError;
+          if (!apiErr || apiErr.BusinessCode !== ERR_APP_NOT_DEPLOYED) {
+            handleError(apiErr);
+            return;
+          }
+        }
+        const unbound = await deleteApplicationEnvbinding({ appName: app.name, envName });
+        if (!unbound) {
+          return;
+        }
       }
-    });
+    }
+    const re = await deleteEnv({ name: envName });
+    if (re) {
+      Message.success(i18n.t('Environment deleted successfully').toString());
+      this.props.updateEnvList();
+    }
+  };
+
+  onDelete = (record: Env) => {
+    const envName = record.name || '';
+    deleteEnv({ name: envName }, true)
+      .then((re) => {
+        if (re) {
+          Message.success(i18n.t('Environment deleted successfully').toString());
+          this.props.updateEnvList();
+        }
+      })
+      .catch(async (err: APIError) => {
+        if (err && err.BusinessCode === ERR_ENV_HAS_APPS) {
+          const appRes: { applications?: ApplicationBase[] } | undefined = await getApplicationList({
+            env: envName,
+            project: record.project?.name,
+          });
+          const apps = appRes?.applications || [];
+          if (apps.length > 0) {
+            const appNames = apps.map((a) => (a.alias ? `${a.alias} (${a.name})` : a.name)).join(', ');
+            Dialog.confirm({
+              type: 'confirm',
+              title: i18n.t('Clean Up Applications & Delete Environment').toString(),
+              content: i18n
+                .t(
+                  'Environment "{{env}}" still contains applications ({{apps}}). Recycle their deployed resources in this Dev environment, remove them, and delete the environment?',
+                  { env: record.alias || envName, apps: appNames }
+                )
+                .toString(),
+              locale: locale().Dialog,
+              onOk: () => this.cascadeDeleteEnvApps(record, apps),
+            });
+            return;
+          }
+        }
+        if (err) {
+          handleError(err);
+        }
+      });
   };
   onEdit = (record: Env) => {
     this.props.changeISEdit(true, record);

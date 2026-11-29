@@ -1,10 +1,11 @@
-import { Loading, Message } from '@alifd/next';
+import { Loading } from '@alifd/next';
 import { connect } from 'dva';
 import React, { Component, Fragment } from 'react';
 
-import { getApplicationList, deleteApplication } from '../../api/application';
+import { getApplicationList } from '../../api/application';
 import { getEnvs } from '../../api/env';
 import { getProjectTargetList } from '../../api/project';
+import { deleteApplicationWithConfirm } from '../../utils/deleteApp';
 import { If } from '../../components/If';
 import type { ApplicationBase, ApplicationQuery, LoginUserInfo } from '@velaux/data';
 import type { ShowMode } from '../ApplicationList';
@@ -128,11 +129,8 @@ class ProjectApplications extends Component<Props, State> {
   };
 
   onDeleteApplicationItem = (name: string) => {
-    deleteApplication({ name: name }).then((re) => {
-      if (re) {
-        Message.success('Application deleted successfully');
-        this.listApplication();
-      }
+    deleteApplicationWithConfirm(name, () => {
+      this.listApplication();
     });
   };
 

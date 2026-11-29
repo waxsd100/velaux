@@ -1672,5 +1672,18 @@
   "Events": "イベント",
   "Last Seen": "最終発生日時",
   "Loading the resource": "リソースを読み込み中",
-  "No recent Kubernetes events for this resource": "このリソースに関する直近のイベントはありません"
+  "No recent Kubernetes events for this resource": "このリソースに関する直近のイベントはありません",
+  "Application deleted successfully": "アプリケーションを削除しました",
+  "Environment deleted successfully": "環境を削除しました",
+  "The application cannot be deleted because it has been deployed": "デプロイ済みのリソースが残っているため削除できません（回収して一括削除するか、環境タブの「回収」を実行してください）",
+  "The application envbinding cannot be deleted because it has been deployed": "この環境にデプロイ済みのリソースが残っているため環境バインディングを削除できません（先に「回収」を実行してください）",
+  "env can't be deleted as app existed inside": "環境内にアプリケーションが存在するため削除できません",
+  "target can not be deleted, because there are applications deployed.": "デプロイ済みのアプリケーションが存在するため、配信先ターゲットを削除できません",
+  "application not have components, can not deploy": "コンポーネントが 1 つも登録されていないためデプロイできません",
+  "resource actions are only allowed in writable Dev namespaces": "この操作は書き込み可能な開発環境（Dev Namespace）でのみ実行できます（本番・保護された環境では実行不可）",
+  "main component in application can not be deleted": "メインコンポーネントは単体では削除できません（アプリケーションごと削除してください）",
+  "Recycle Deployed Resources & Delete Application": "デプロイ済みリソースの回収とアプリケーション削除",
+  "This application is currently deployed. Recycle all deployed resources (Pods, Services, PVCs) in Dev environments and delete the application?": "このアプリケーションは現在環境にデプロイされています。開発環境（Dev）上の Pod・Service・PVC などのリソースを一括回収（削除）したうえで、アプリケーションを削除しますか？",
+  "Clean Up Applications & Delete Environment": "環境内アプリケーションの一括回収と環境削除",
+  "Environment \"{{env}}\" still contains applications ({{apps}}). Recycle their deployed resources in this Dev environment, remove them, and delete the environment?": "環境「{{env}}」にはまだアプリケーション（{{apps}}）が存在します。この開発環境上のデプロイ済みリソース（Pod 等）を回収してアプリケーションの紐付け／本体を整理したうえで、環境を削除しますか？"
 }

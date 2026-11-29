@@ -30,6 +30,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	pkgUtils "github.com/oam-dev/kubevela/pkg/utils"
 
 	"github.com/kubevela/velaux/pkg/server/domain/model"
 	"github.com/kubevela/velaux/pkg/server/domain/repository"
@@ -216,7 +217,7 @@ func deleteDevNamespaceIfUnused(ctx context.Context, store datastore.DataStore, 
 	if err := cli.Delete(ctx, &ns); err != nil && !apierrors.IsNotFound(err) {
 		return err
 	}
-	klog.Infof("deleted unused Dev namespace %s", nsName)
+	klog.Infof("deleted unused Dev namespace %s", pkgUtils.Sanitize(nsName))
 	return nil
 }
 
@@ -253,7 +254,7 @@ func (dt *targetServiceImpl) DeleteTargetWithOptions(ctx context.Context, target
 	}
 	if candidateNs != "" {
 		if nsErr := deleteDevNamespaceIfUnused(ctx, dt.Store, dt.K8sClient, candidateNs); nsErr != nil {
-			klog.Warningf("delete Dev namespace %s after target %s deletion failed: %v", candidateNs, targetName, nsErr)
+			klog.Warningf("delete Dev namespace %s after target %s deletion failed: %v", pkgUtils.Sanitize(candidateNs), pkgUtils.Sanitize(ddt.Name), nsErr)
 			_ = repository.DeleteTargetNamespace(ctx, dt.K8sClient, ddt.Cluster.ClusterName, ddt.Cluster.Namespace)
 		}
 	}
@@ -282,7 +283,7 @@ func (p *envServiceImpl) DeleteEnvWithOptions(ctx context.Context, envName strin
 	}
 	p.deleteExclusiveEnvTargets(ctx, env)
 	if nsErr := deleteDevNamespaceIfUnused(ctx, p.Store, p.KubeClient, env.Namespace); nsErr != nil {
-		klog.Warningf("delete Dev namespace %s after env %s deletion failed: %v", env.Namespace, envName, nsErr)
+		klog.Warningf("delete Dev namespace %s after env %s deletion failed: %v", pkgUtils.Sanitize(env.Namespace), pkgUtils.Sanitize(env.Name), nsErr)
 	}
 	return nil
 }

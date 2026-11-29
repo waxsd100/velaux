@@ -157,4 +157,3 @@ func TestOperationalAndCleanupRoutesAskForExpectedPermissions(t *testing.T) {
 		assert.Equal(t, c.want, permsOfChain(t, c.ws, c.method, c.path), "%s %s", c.method, c.path)
 	}
 }
-

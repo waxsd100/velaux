@@ -16,6 +16,7 @@ limitations under the License.
 
 import { Message } from '@alifd/next';
 
+import i18n from '../i18n';
 import { isMatchBusinessCode } from './common';
 
 export interface APIError {
@@ -27,6 +28,7 @@ export function handleError(err: APIError) {
   // TODO: Handle errors based on businessCode
   const isShowErrFlag = isMatchBusinessCode(err.BusinessCode);
   if (err && !isShowErrFlag) {
-    Message.error({ title: err.Message, duration: 3000 });
+    const title = err.Message ? i18n.t(err.Message).toString() : '';
+    Message.error({ title, duration: 3000 });
   }
 }

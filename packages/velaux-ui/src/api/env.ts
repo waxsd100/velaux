@@ -17,9 +17,9 @@ export function createEnv(params: CreateEnvRequest) {
   return post(url, params);
 }
 
-export function deleteEnv(params: { name: string }) {
+export function deleteEnv(params: { name: string }, customError?: boolean) {
   const url = base + `${envURL}/${params.name}`;
-  return rdelete(url, params);
+  return rdelete(url, params, customError);
 }
 
 export function updateEnv(params: CreateEnvRequest) {

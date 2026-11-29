@@ -86,8 +86,10 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Filter(c.RbacService.CheckPerm("application", "delete")).
 		Filter(c.appCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string")).
+		Param(ws.QueryParameter("force", "Recycle deployed Dev environments and force delete the application").DataType("boolean").Required(false)).
 		Returns(200, "OK", apis.EmptyResponse{}).
 		Returns(400, "Bad Request", bcode.Bcode{}).
+		Returns(403, "Forbidden", bcode.Bcode{}).
 		Writes(apis.EmptyResponse{}))
 
 	ws.Route(ws.GET("/{appName}").To(c.detailApplication).
@@ -1041,7 +1043,13 @@ func (c *application) deployApplication(req *restful.Request, res *restful.Respo
 
 func (c *application) deleteApplication(req *restful.Request, res *restful.Response) {
 	app := req.Request.Context().Value(&apis.CtxKeyApplication).(*model.Application)
-	err := c.ApplicationService.DeleteApplication(req.Request.Context(), app)
+	force, _ := strconv.ParseBool(req.QueryParameter("force"))
+	var err error
+	if force {
+		err = c.ApplicationService.ForceDeleteApplication(req.Request.Context(), app)
+	} else {
+		err = c.ApplicationService.DeleteApplication(req.Request.Context(), app)
+	}
 	if err != nil {
 		bcode.ReturnError(req, res, err)
 		return

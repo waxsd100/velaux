@@ -58,8 +58,12 @@ export function getApplicationAllStatus(params: { name: string }) {
   return get(`${url}/${params.name}/status`, params).then((res) => res);
 }
 
-export function deleteApplication(params: { name: string }) {
-  return rdelete(url + '/' + params.name, params);
+export function deleteApplication(params: { name: string; force?: boolean }, customError?: boolean) {
+  const gURL = url + '/' + params.name;
+  if (params.force) {
+    return rdelete(gURL, { params: { force: true } }, customError);
+  }
+  return rdelete(gURL, params, customError);
 }
 
 export function getApplicationComponents(params: { appName: string }) {
@@ -146,8 +150,8 @@ export function deleteApplicationEnvbinding(params: { appName: string; envName: 
   return rdelete(`${url}/${params.appName}/envs/${params.envName}`, {}).then((res) => res);
 }
 
-export function recycleApplicationEnvbinding(params: { appName: string; envName: string }) {
-  return post(`${url}/${params.appName}/envs/${params.envName}/recycle`, {}).then((res) => res);
+export function recycleApplicationEnvbinding(params: { appName: string; envName: string }, customError?: boolean) {
+  return post(`${url}/${params.appName}/envs/${params.envName}/recycle`, {}, customError).then((res) => res);
 }
 
 export function pauseApplicationEnvbinding(params: { appName: string; envName: string }) {

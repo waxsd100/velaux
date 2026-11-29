@@ -10,7 +10,6 @@ import {
   getApplicationTriggers,
   deleteTrigger,
   deleteComponent,
-  deleteApplication,
   deletePolicy,
   getPolicyDetail,
   getApplicationStatistics,
@@ -19,6 +18,7 @@ import {
 } from '../../api/application';
 import { getComponentDefinitions, getPolicyDefinitions } from '../../api/definitions';
 import { wantsAdd } from '../../layout/Application/components/AppTabs/add';
+import { deleteApplicationWithConfirm } from '../../utils/deleteApp';
 import { deployNamespaces } from '../../utils/restrictions';
 import { If } from '../../components/If';
 import Permission from '../../components/Permission';
@@ -404,6 +404,14 @@ class ApplicationConfig extends Component<Props, State> {
           content: i18n.t('Delete component success.').toString(),
         });
         this.onLoadApplicationComponents();
+        this.props.dispatch({
+          type: 'application/getApplicationAllStatus',
+          payload: { appName },
+        });
+        this.props.dispatch({
+          type: 'application/getApplicationWorkflows',
+          payload: { appName },
+        });
       }
     });
   };
@@ -514,11 +522,8 @@ class ApplicationConfig extends Component<Props, State> {
       type: 'confirm',
       content: <Translation>Unrecoverable after deletion, are you sure to delete it?</Translation>,
       onOk: () => {
-        deleteApplication({ name: appName }).then((re) => {
-          if (re) {
-            Message.success('Application deleted successfully');
-            this.props.dispatch(routerRedux.push('/applications'));
-          }
+        deleteApplicationWithConfirm(appName, () => {
+          this.props.dispatch(routerRedux.push('/applications'));
         });
       },
       locale: locale().Dialog,

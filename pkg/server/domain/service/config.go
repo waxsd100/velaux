@@ -22,6 +22,7 @@ import (
 	"sort"
 
 	"github.com/pkg/errors"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -31,6 +32,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/utils/apply"
 	"github.com/oam-dev/kubevela/pkg/utils/schema"
 
+	"github.com/kubevela/velaux/pkg/server/domain/model"
 	apis "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
 	"github.com/kubevela/velaux/pkg/server/utils"
 	"github.com/kubevela/velaux/pkg/server/utils/bcode"
@@ -66,6 +68,27 @@ func isGlobal(project string) bool {
 	return project == NoProject
 }
 
+func hasDedicatedProjectConfigNamespace(pro *model.Project) bool {
+	if pro == nil || isProjectNamespaceDisabled() {
+		return false
+	}
+	return !shouldSkipProjectPrivileges(pro)
+}
+
+func (u *configServiceImpl) resolveWritableConfigNamespace(ctx context.Context, project string) (string, error) {
+	if isGlobal(project) {
+		return GlobalConfigNamespace, nil
+	}
+	pro, err := u.ProjectService.GetProject(ctx, project)
+	if err != nil {
+		return "", err
+	}
+	if !hasDedicatedProjectConfigNamespace(pro) {
+		return "", bcode.ErrForbidden
+	}
+	return pro.GetNamespace(), nil
+}
+
 // NewConfigService returns a config use case
 func NewConfigService() ConfigService {
 	return &configServiceImpl{}
@@ -85,17 +108,6 @@ func (u *configServiceImpl) ListTemplates(ctx context.Context, project, scope st
 	if err != nil {
 		return nil, err
 	}
-	if scope == configScopeProject && project != "" {
-		pro, err := u.ProjectService.GetProject(ctx, project)
-		if err != nil {
-			return nil, err
-		}
-		templates, err := u.Factory.ListTemplates(ctx, pro.GetNamespace(), scope)
-		if err != nil {
-			return nil, err
-		}
-		queryTemplates = append(queryTemplates, templates...)
-	}
 	templates, err := u.templateCRs(listCtx, GlobalConfigNamespace, scope)
 	if err != nil {
 		return nil, err
@@ -105,11 +117,18 @@ func (u *configServiceImpl) ListTemplates(ctx context.Context, project, scope st
 		if err != nil {
 			return nil, err
 		}
-		projectTemplates, err := u.templateCRs(ctx, pro.GetNamespace(), scope)
-		if err != nil {
-			return nil, err
+		if hasDedicatedProjectConfigNamespace(pro) {
+			nsTemplates, err := u.Factory.ListTemplates(ctx, pro.GetNamespace(), scope)
+			if err != nil && !apierrors.IsForbidden(err) && !apierrors.IsNotFound(err) {
+				return nil, err
+			}
+			queryTemplates = append(queryTemplates, nsTemplates...)
+			projectTemplates, err := u.templateCRs(ctx, pro.GetNamespace(), scope)
+			if err != nil && !apierrors.IsForbidden(err) && !apierrors.IsNotFound(err) {
+				return nil, err
+			}
+			templates = append(templates, projectTemplates...)
 		}
-		templates = append(templates, projectTemplates...)
 	}
 	// A ConfigTemplate shadows a legacy template of the same name, as the
 	// factory reads the ConfigTemplate first.
@@ -171,13 +190,9 @@ func (u *configServiceImpl) GetTemplate(ctx context.Context, tem config.Namespac
 }
 
 func (u *configServiceImpl) CreateConfig(ctx context.Context, project string, req apis.CreateConfigRequest) (*apis.Config, error) {
-	ns := GlobalConfigNamespace
-	if !isGlobal(project) {
-		pro, err := u.ProjectService.GetProject(ctx, project)
-		if err != nil {
-			return nil, err
-		}
-		ns = pro.GetNamespace()
+	ns, err := u.resolveWritableConfigNamespace(ctx, project)
+	if err != nil {
+		return nil, err
 	}
 	exist, err := u.Factory.IsExist(ctx, ns, req.Name)
 	if err != nil {
@@ -236,13 +251,9 @@ func (u *configServiceImpl) CreateConfig(ctx context.Context, project string, re
 }
 
 func (u *configServiceImpl) UpdateConfig(ctx context.Context, project string, name string, req apis.UpdateConfigRequest) (*apis.Config, error) {
-	ns := GlobalConfigNamespace
-	if !isGlobal(project) {
-		pro, err := u.ProjectService.GetProject(ctx, project)
-		if err != nil {
-			return nil, err
-		}
-		ns = pro.GetNamespace()
+	ns, err := u.resolveWritableConfigNamespace(ctx, project)
+	if err != nil {
+		return nil, err
 	}
 
 	if c, err := u.configCR(ctx, ns, name); err != nil {
@@ -284,6 +295,35 @@ func (u *configServiceImpl) UpdateConfig(ctx context.Context, project string, na
 	return convertConfig(project, *configItem), nil
 }
 
+func (u *configServiceImpl) listProjectNamespaceConfigs(ctx context.Context, project string, pro *model.Project, template string, withProperties bool) (string, []*apis.Config, error) {
+	if !hasDedicatedProjectConfigNamespace(pro) {
+		return "", nil, nil
+	}
+	projectNamespace := pro.GetNamespace()
+	configs, err := u.Factory.ListConfigs(ctx, projectNamespace, template, "", true)
+	if err != nil {
+		if apierrors.IsForbidden(err) || apierrors.IsNotFound(err) {
+			return "", nil, nil
+		}
+		return "", nil, err
+	}
+	var list []*apis.Config
+	for i := range configs {
+		list = append(list, convertConfig(project, *configs[i]))
+	}
+	crs, err := u.configCRs(ctx, projectNamespace, template)
+	if err != nil {
+		if !apierrors.IsForbidden(err) && !apierrors.IsNotFound(err) {
+			return "", nil, err
+		}
+		return projectNamespace, list, nil
+	}
+	for _, c := range crs {
+		list = append(list, convertConfigCR(project, c, withProperties))
+	}
+	return projectNamespace, list, nil
+}
+
 // ListConfigs query the available configs.
 // If the project is not empty, it means query all usable configs for this project.
 func (u *configServiceImpl) ListConfigs(ctx context.Context, project string, template string, withProperties bool) ([]*apis.Config, error) {
@@ -297,21 +337,9 @@ func (u *configServiceImpl) ListConfigs(ctx context.Context, project string, tem
 		if err != nil {
 			return nil, err
 		}
-		projectNamespace = pro.GetNamespace()
-		// query the configs belong to the project scope from the system namespace
-		configs, err := u.Factory.ListConfigs(listCtx, pro.GetNamespace(), template, "", true)
+		projectNamespace, list, err = u.listProjectNamespaceConfigs(listCtx, project, pro, template, withProperties)
 		if err != nil {
 			return nil, err
-		}
-		for i := range configs {
-			list = append(list, convertConfig(project, *configs[i]))
-		}
-		crs, err := u.configCRs(listCtx, pro.GetNamespace(), template)
-		if err != nil {
-			return nil, err
-		}
-		for _, c := range crs {
-			list = append(list, convertConfigCR(project, c, withProperties))
 		}
 	}
 
@@ -331,7 +359,7 @@ func (u *configServiceImpl) ListConfigs(ctx context.Context, project string, tem
 	}
 	for i := range configs {
 		if projectNamespace != "" {
-			if err := u.Factory.MergeDistributionStatus(ctx, configs[i], projectNamespace); err != nil && !errors.Is(err, config.ErrNotFoundDistribution) {
+			if err := u.Factory.MergeDistributionStatus(ctx, configs[i], projectNamespace); err != nil && !errors.Is(err, config.ErrNotFoundDistribution) && !apierrors.IsForbidden(err) {
 				klog.Warningf("fail to merge the status %s:%s", configs[i].Name, err.Error())
 			}
 		}
@@ -350,6 +378,9 @@ func (u *configServiceImpl) CreateConfigDistribution(ctx context.Context, projec
 	pro, err := u.ProjectService.GetProject(ctx, project)
 	if err != nil {
 		return err
+	}
+	if !hasDedicatedProjectConfigNamespace(pro) {
+		return bcode.ErrForbidden
 	}
 	if len(req.Configs) == 0 || len(req.Targets) == 0 {
 		return bcode.ErrNoConfigOrTarget
@@ -379,7 +410,14 @@ func (u *configServiceImpl) ListConfigDistributions(ctx context.Context, project
 	if err != nil {
 		return nil, err
 	}
-	return u.Factory.ListDistributions(ctx, pro.GetNamespace())
+	if !hasDedicatedProjectConfigNamespace(pro) {
+		return []*config.Distribution{}, nil
+	}
+	dists, err := u.Factory.ListDistributions(ctx, pro.GetNamespace())
+	if err != nil && (apierrors.IsForbidden(err) || apierrors.IsNotFound(err)) {
+		return []*config.Distribution{}, nil
+	}
+	return dists, err
 }
 
 // DeleteConfigDistribution delete a distribution
@@ -387,6 +425,9 @@ func (u *configServiceImpl) DeleteConfigDistribution(ctx context.Context, projec
 	pro, err := u.ProjectService.GetProject(ctx, project)
 	if err != nil {
 		return err
+	}
+	if !hasDedicatedProjectConfigNamespace(pro) {
+		return bcode.ErrForbidden
 	}
 	if err := u.Factory.DeleteDistribution(ctx, pro.GetNamespace(), name); err != nil {
 		if errors.Is(err, config.ErrNotFoundDistribution) {
@@ -421,10 +462,16 @@ func (u *configServiceImpl) GetConfig(ctx context.Context, project, name string)
 		if err != nil {
 			return nil, err
 		}
+		if !hasDedicatedProjectConfigNamespace(pro) {
+			return u.GetConfig(ctx, NoProject, name)
+		}
 		ns = pro.GetNamespace()
 	}
 
 	if c, err := u.configCR(ctx, ns, name); err != nil {
+		if !isGlobal(project) && apierrors.IsForbidden(err) {
+			return u.GetConfig(ctx, NoProject, name)
+		}
 		return nil, err
 	} else if c != nil {
 		return convertConfigCR(project, *c, true), nil
@@ -435,7 +482,7 @@ func (u *configServiceImpl) GetConfig(ctx context.Context, project, name string)
 		switch {
 		case errors.Is(err, config.ErrSensitiveConfig):
 			return nil, bcode.ErrSensitiveConfig
-		case errors.Is(err, config.ErrConfigNotFound):
+		case errors.Is(err, config.ErrConfigNotFound) || (!isGlobal(project) && apierrors.IsForbidden(err)):
 			if !isGlobal(project) {
 				// Try to get global config if the config is not found in the project scope.
 				return u.GetConfig(ctx, NoProject, name)
@@ -449,13 +496,9 @@ func (u *configServiceImpl) GetConfig(ctx context.Context, project, name string)
 }
 
 func (u *configServiceImpl) DeleteConfig(ctx context.Context, project, name string) error {
-	ns := GlobalConfigNamespace
-	if !isGlobal(project) {
-		pro, err := u.ProjectService.GetProject(ctx, project)
-		if err != nil {
-			return err
-		}
-		ns = pro.GetNamespace()
+	ns, err := u.resolveWritableConfigNamespace(ctx, project)
+	if err != nil {
+		return err
 	}
 	if c, err := u.configCR(ctx, ns, name); err != nil {
 		return err

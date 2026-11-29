@@ -135,6 +135,8 @@ class Summary extends Component<Props, State> {
         ),
       },
     ];
+    const hasDedicatedProjectNamespace =
+      Boolean(projectDetails?.namespace) && !(projectDetails.namespace === 'default' && projectName !== 'default');
     return (
       <div id={projectName} className="project-summary">
         <General
@@ -154,15 +156,19 @@ class Summary extends Component<Props, State> {
             ))}
         </div>
         <Targets projectName={projectName} list={targets} isLoading={targetsLoading} dispatch={this.props.dispatch} />
-        <Permission project={projectName} request={{ resource: `project:${projectName}/config:*`, action: 'list' }}>
-          <Configs projectName={projectName} />
-        </Permission>
-        <Permission
-          project={projectName}
-          request={{ resource: `project:${projectName}/config:*`, action: 'distribute' }}
-        >
-          <ConfigDistributionPage projectName={projectName} />
-        </Permission>
+        {hasDedicatedProjectNamespace && (
+          <Permission project={projectName} request={{ resource: `project:${projectName}/config:*`, action: 'list' }}>
+            <Configs projectName={projectName} />
+          </Permission>
+        )}
+        {hasDedicatedProjectNamespace && (
+          <Permission
+            project={projectName}
+            request={{ resource: `project:${projectName}/config:*`, action: 'distribute' }}
+          >
+            <ConfigDistributionPage projectName={projectName} />
+          </Permission>
+        )}
       </div>
     );
   }

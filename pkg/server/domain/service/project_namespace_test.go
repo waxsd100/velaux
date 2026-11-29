@@ -32,6 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/oam-dev/kubevela/pkg/config"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	common2 "github.com/oam-dev/kubevela/pkg/utils/common"
 
@@ -39,6 +40,7 @@ import (
 	"github.com/kubevela/velaux/pkg/server/infrastructure/datastore"
 	"github.com/kubevela/velaux/pkg/server/infrastructure/datastore/kubeapi"
 	apisv1 "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
+	"github.com/kubevela/velaux/pkg/server/utils/bcode"
 )
 
 func TestGetProjectDoesNotRecreateDeletedNamespace(t *testing.T) {
@@ -240,4 +242,62 @@ report: {
 	require.NoError(t, err)
 	require.Len(t, reports.Reports, 1)
 	assert.Equal(t, "builtin-apps", reports.Reports[0].ID)
+}
+
+func TestConfigServiceWithoutProjectSecretAccess(t *testing.T) {
+	ctx := context.Background()
+	secretsForbidden := func(ns string) error {
+		return apierrors.NewForbidden(schema.GroupResource{Resource: "secrets"}, "", errors.New("cannot list resource secrets in namespace "+ns))
+	}
+	cli := fake.NewClientBuilder().WithScheme(common2.Scheme).WithInterceptorFuncs(interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if _, ok := list.(*corev1.SecretList); ok {
+				ns := namespaceOf(opts)
+				if ns != GlobalConfigNamespace {
+					return secretsForbidden(ns)
+				}
+			}
+			return c.List(ctx, list, opts...)
+		},
+	}).Build()
+	store, err := kubeapi.New(ctx, datastore.Config{Database: "velaux-store"}, cli)
+	require.NoError(t, err)
+	require.NoError(t, store.Add(ctx, &model.Project{Name: "develop", Namespace: "develop"}))
+	require.NoError(t, store.Add(ctx, &model.Project{Name: "production", Namespace: model.DefaultInitNamespace}))
+
+	projSvc := NewTestProjectService(store, cli)
+	cfgSvc := &configServiceImpl{
+		KubeClient:     cli,
+		ProjectService: projSvc,
+		Factory:        config.NewConfigFactory(cli),
+	}
+
+	t.Run("deleted develop namespace returning 403 Forbidden on SecretList does not fail ListConfigs or ListConfigDistributions", func(t *testing.T) {
+		t.Setenv(envDisableProjectNamespace, "")
+		configs, err := cfgSvc.ListConfigs(ctx, "develop", "", false)
+		require.NoError(t, err)
+		assert.Empty(t, configs)
+
+		dists, err := cfgSvc.ListConfigDistributions(ctx, "develop")
+		require.NoError(t, err)
+		assert.Empty(t, dists)
+
+		templates, err := cfgSvc.ListTemplates(ctx, "develop", configScopeProject)
+		require.NoError(t, err)
+		assert.Empty(t, templates)
+	})
+
+	t.Run("placeholder default namespace and VELAUX_DISABLE_PROJECT_NAMESPACE=true skip project Secret queries cleanly", func(t *testing.T) {
+		t.Setenv(envDisableProjectNamespace, "true")
+		configs, err := cfgSvc.ListConfigs(ctx, "production", "", false)
+		require.NoError(t, err)
+		assert.Empty(t, configs)
+
+		dists, err := cfgSvc.ListConfigDistributions(ctx, "production")
+		require.NoError(t, err)
+		assert.Empty(t, dists)
+
+		_, err = cfgSvc.CreateConfig(ctx, "develop", apisv1.CreateConfigRequest{Name: "my-cfg"})
+		assert.ErrorIs(t, err, bcode.ErrForbidden)
+	})
 }

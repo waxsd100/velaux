@@ -135,8 +135,9 @@ class Summary extends Component<Props, State> {
         ),
       },
     ];
+    const projectNamespace = projectDetails?.namespace;
     const hasDedicatedProjectNamespace =
-      Boolean(projectDetails?.namespace) && !(projectDetails.namespace === 'default' && projectName !== 'default');
+      Boolean(projectNamespace) && !(projectNamespace === 'default' && projectName !== 'default');
     return (
       <div id={projectName} className="project-summary">
         <General

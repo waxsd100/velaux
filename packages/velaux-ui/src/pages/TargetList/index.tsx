@@ -7,6 +7,7 @@ import { If } from '../../components/If';
 import { ListTitle } from '../../components/ListTitle';
 import Permission from '../../components/Permission';
 import { Translation } from '../../components/Translation';
+import UnusedDevNamespacesBar from '../../components/UnusedDevNamespacesBar';
 import type { Cluster, Target, LoginUserInfo } from '@velaux/data';
 import { locale } from '../../utils/locale';
 
@@ -33,6 +34,7 @@ type State = {
   visibleDelivery: boolean;
   isEdit: boolean;
   targetItem?: Target;
+  nsRefreshKey: number;
 };
 
 @connect((store: any) => {
@@ -49,6 +51,7 @@ class TargetList extends React.Component<Props, State> {
       editTargetName: '',
       visibleDelivery: false,
       isEdit: false,
+      nsRefreshKey: 0,
     };
   }
 
@@ -88,11 +91,12 @@ class TargetList extends React.Component<Props, State> {
 
   updateTargetList = () => {
     this.setState(
-      {
+      (prev) => ({
         query: '',
         page: 0,
         pageSize: 10,
-      },
+        nsRefreshKey: prev.nsRefreshKey + 1,
+      }),
       () => {
         this.getTargetList();
       }
@@ -113,9 +117,10 @@ class TargetList extends React.Component<Props, State> {
 
   onOk = () => {
     this.getTargetList();
-    this.setState({
+    this.setState((prev) => ({
       isEdit: false,
-    });
+      nsRefreshKey: prev.nsRefreshKey + 1,
+    }));
   };
 
   handleChange = (page: number) => {
@@ -130,8 +135,8 @@ class TargetList extends React.Component<Props, State> {
   };
 
   render() {
-    const { clusterList, targets, total } = this.props;
-    const { visibleDelivery, isEdit, targetItem } = this.state;
+    const { clusterList, targets, total, userInfo } = this.props;
+    const { visibleDelivery, isEdit, targetItem, nsRefreshKey } = this.state;
     return (
       <div>
         <ListTitle
@@ -150,6 +155,8 @@ class TargetList extends React.Component<Props, State> {
             </Permission>,
           ]}
         />
+
+        <UnusedDevNamespacesBar userInfo={userInfo} refreshTrigger={nsRefreshKey} />
 
         <TableList
           list={scopedTo<Target>(targets, this.props.currentProject, (t: Target) => t.project?.name)}

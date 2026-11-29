@@ -17,6 +17,8 @@ limitations under the License.
 package api
 
 import (
+	"strconv"
+
 	restfulspec "github.com/emicklei/go-restful-openapi/v2"
 	"github.com/emicklei/go-restful/v3"
 	"k8s.io/klog/v2"
@@ -81,6 +83,7 @@ func (n *env) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(n.RBACService.CheckPerm("environment", "delete")).
 		Param(ws.PathParameter("envName", "identifier of the environment").DataType("string")).
+		Param(ws.QueryParameter("deleteNamespace", "Also delete exclusive Dev targets and the underlying writable Dev Kubernetes namespace if unused").DataType("boolean").Required(false)).
 		Returns(200, "OK", apis.EmptyResponse{}).
 		Returns(400, "Bad Request", bcode.Bcode{}).
 		Writes(apis.EmptyResponse{}))
@@ -181,7 +184,8 @@ func (n *env) delete(req *restful.Request, res *restful.Response) {
 		return
 	}
 
-	err = n.EnvService.DeleteEnv(ctx, envname)
+	deleteNs, _ := strconv.ParseBool(req.QueryParameter("deleteNamespace"))
+	err = n.EnvService.DeleteEnvWithOptions(ctx, envname, deleteNs)
 	if err != nil {
 		bcode.ReturnError(req, res, err)
 		return

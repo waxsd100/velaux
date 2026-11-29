@@ -18,6 +18,7 @@ package api
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/pkg/errors"
 	"k8s.io/klog/v2"
@@ -100,6 +101,7 @@ func (dt *Target) GetWebServiceRoute() *restful.WebService {
 		Filter(dt.targetCheckFilter).
 		Filter(dt.RbacService.CheckPerm("target", "delete")).
 		Param(ws.PathParameter("targetName", "identifier of the Target").DataType("string")).
+		Param(ws.QueryParameter("deleteNamespace", "Also delete the underlying writable Dev Kubernetes namespace if unused").DataType("boolean").Required(false)).
 		Writes(apis.EmptyResponse{}).Do(returns200, returns500))
 
 	ws.Filter(authCheckFilter)
@@ -191,7 +193,8 @@ func (dt *Target) deleteTarget(req *restful.Request, res *restful.Response) {
 		bcode.ReturnError(req, res, bcode.ErrTargetInUseCantDeleted)
 		return
 	}
-	if err := dt.TargetService.DeleteTarget(req.Request.Context(), TargetName); err != nil {
+	deleteNs, _ := strconv.ParseBool(req.QueryParameter("deleteNamespace"))
+	if err := dt.TargetService.DeleteTargetWithOptions(req.Request.Context(), TargetName, deleteNs); err != nil {
 		bcode.ReturnError(req, res, err)
 		return
 	}

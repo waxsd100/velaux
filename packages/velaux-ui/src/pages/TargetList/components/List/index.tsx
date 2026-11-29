@@ -1,4 +1,4 @@
-import { Table, Message, Dialog } from '@alifd/next';
+import { Table, Message, Dialog, Checkbox } from '@alifd/next';
 import React, { Component } from 'react';
 import { RowAction } from '../../../../components/RowAction';
 import { AiOutlineDelete, AiOutlineEdit } from 'react-icons/ai';
@@ -6,6 +6,7 @@ import { AiOutlineDelete, AiOutlineEdit } from 'react-icons/ai';
 import { deleteTarget } from '../../../../api/target';
 import Permission from '../../../../components/Permission';
 import { Translation } from '../../../../components/Translation';
+import i18n from '../../../../i18n';
 import './index.less';
 import type { Project, Target } from '@velaux/data';
 import { locale } from '../../../../utils/locale';
@@ -19,10 +20,10 @@ type Props = {
 };
 
 class TableList extends Component<Props> {
-  onDelete = (record: Target) => {
-    deleteTarget({ name: record.name || '' }).then((re) => {
+  onDelete = (record: Target, deleteNamespace?: boolean) => {
+    return deleteTarget({ name: record.name || '', deleteNamespace }).then((re) => {
       if (re) {
-        Message.success('target delete success');
+        Message.success(i18n.t('target delete success').toString());
         this.props.updateTargetList();
       }
     });
@@ -105,12 +106,32 @@ class TableList extends Component<Props> {
                   label="Remove"
                   danger
                   onClick={() => {
+                    const nsName = record?.cluster?.namespace || '';
+                    const isLocal = !record?.cluster?.clusterName || record.cluster.clusterName === 'local';
+                    const canDeleteNs = isLocal && nsName.startsWith('dev-');
+                    let deleteNs = canDeleteNs;
                     Dialog.confirm({
                       type: 'confirm',
-                      content: <Translation>Unrecoverable after deletion, are you sure to delete it?</Translation>,
-                      onOk: () => {
-                        this.onDelete(record);
-                      },
+                      content: (
+                        <div>
+                          <div>
+                            <Translation>Unrecoverable after deletion, are you sure to delete it?</Translation>
+                          </div>
+                          {canDeleteNs && (
+                            <div style={{ marginTop: 10 }}>
+                              <Checkbox
+                                defaultChecked
+                                onChange={(checked) => {
+                                  deleteNs = Boolean(checked);
+                                }}
+                              >
+                                {i18n.t('Also delete Kubernetes Namespace ({{ns}})', { ns: nsName }).toString()}
+                              </Checkbox>
+                            </div>
+                          )}
+                        </div>
+                      ),
+                      onOk: () => this.onDelete(record, deleteNs),
                       locale: locale().Dialog,
                     });
                   }}

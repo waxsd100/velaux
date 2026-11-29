@@ -54,3 +54,9 @@ var ErrEnvResourceActionInvalid = NewBcode(400, 11012, "invalid resource action 
 
 // ErrEnvResourceNotFound indicates the target Kubernetes resource was not found in the environment's namespace.
 var ErrEnvResourceNotFound = NewBcode(404, 11013, "target resource not found in environment namespace")
+
+// ErrDevNamespaceProtected indicates the namespace is protected, promoted, or outside writable Dev namespaces.
+var ErrDevNamespaceProtected = NewBcode(403, 11014, "only unpromoted writable Dev namespaces can be deleted")
+
+// ErrDevNamespaceInUse indicates the namespace is still referenced by an environment, target, or deployed application.
+var ErrDevNamespaceInUse = NewBcode(400, 11015, "namespace cannot be deleted while still referenced by an environment, target, or deployed application")

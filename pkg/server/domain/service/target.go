@@ -41,6 +41,7 @@ type TargetService interface {
 	GetTarget(ctx context.Context, TargetName string) (*model.Target, error)
 	DetailTarget(ctx context.Context, Target *model.Target) (*apisv1.DetailTargetResponse, error)
 	DeleteTarget(ctx context.Context, TargetName string) error
+	DeleteTargetWithOptions(ctx context.Context, targetName string, deleteNamespace bool) error
 	CreateTarget(ctx context.Context, req apisv1.CreateTargetRequest) (*apisv1.DetailTargetResponse, error)
 	UpdateTarget(ctx context.Context, Target *model.Target, req apisv1.UpdateTargetRequest) (*apisv1.DetailTargetResponse, error)
 	ListTargets(ctx context.Context, page, pageSize int, projectName string) (*apisv1.ListTargetResponse, error)

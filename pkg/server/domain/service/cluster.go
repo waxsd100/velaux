@@ -59,6 +59,8 @@ type ClusterService interface {
 	DeleteKubeCluster(context.Context, string) (*apis.ClusterBase, error)
 
 	CreateClusterNamespace(context.Context, string, apis.CreateClusterNamespaceRequest) (*apis.CreateClusterNamespaceResponse, error)
+	ListUnusedDevNamespaces(ctx context.Context, clusterName string) (*apis.ListUnusedDevNamespacesResponse, error)
+	DeleteClusterNamespace(ctx context.Context, clusterName, namespace string) error
 
 	ListCloudClusters(context.Context, string, apis.AccessKeyRequest, int, int) (*apis.ListCloudClusterResponse, error)
 	ConnectCloudCluster(context.Context, string, apis.ConnectCloudClusterRequest) (*apis.ClusterBase, error)

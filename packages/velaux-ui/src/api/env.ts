@@ -17,8 +17,11 @@ export function createEnv(params: CreateEnvRequest) {
   return post(url, params);
 }
 
-export function deleteEnv(params: { name: string }, customError?: boolean) {
+export function deleteEnv(params: { name: string; deleteNamespace?: boolean }, customError?: boolean) {
   const url = base + `${envURL}/${params.name}`;
+  if (params.deleteNamespace) {
+    return rdelete(url, { params: { deleteNamespace: true } }, customError);
+  }
   return rdelete(url, params, customError);
 }
 

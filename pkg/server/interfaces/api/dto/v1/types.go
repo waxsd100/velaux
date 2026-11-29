@@ -2699,3 +2699,14 @@ type GroupProjectRoleBase struct {
 type UpdateGroupMappingRequest struct {
 	Groups map[string][]GroupProjectRoleBase `json:"groups"`
 }
+
+// UnusedDevNamespaceItem describes an unused writable Dev Kubernetes namespace eligible for cleanup.
+type UnusedDevNamespaceItem struct {
+	Name       string    `json:"name"`
+	CreateTime time.Time `json:"createTime"`
+}
+
+// ListUnusedDevNamespacesResponse returns unused writable Dev namespaces in a cluster.
+type ListUnusedDevNamespacesResponse struct {
+	Namespaces []UnusedDevNamespaceItem `json:"namespaces"`
+}

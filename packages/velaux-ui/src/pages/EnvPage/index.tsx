@@ -7,6 +7,7 @@ import { If } from '../../components/If';
 import { ListTitle } from '../../components/ListTitle';
 import Permission from '../../components/Permission';
 import { Translation } from '../../components/Translation';
+import UnusedDevNamespacesBar from '../../components/UnusedDevNamespacesBar';
 import type { Env, LoginUserInfo } from '@velaux/data';
 import { locale } from '../../utils/locale';
 
@@ -31,6 +32,7 @@ type State = {
   visibleEnvDialog: boolean;
   isEdit: boolean;
   envItem?: Env;
+  nsRefreshKey: number;
 };
 
 @connect((store: any) => {
@@ -46,6 +48,7 @@ class EnvList extends React.Component<Props, State> {
       editTargetName: '',
       visibleEnvDialog: false,
       isEdit: false,
+      nsRefreshKey: 0,
     };
   }
 
@@ -77,10 +80,11 @@ class EnvList extends React.Component<Props, State> {
 
   updateEnvList = () => {
     this.setState(
-      {
+      (prev) => ({
         page: 0,
         pageSize: 10,
-      },
+        nsRefreshKey: prev.nsRefreshKey + 1,
+      }),
       () => {
         this.getEnvList();
       }
@@ -101,9 +105,10 @@ class EnvList extends React.Component<Props, State> {
 
   onOk = () => {
     this.getEnvList();
-    this.setState({
+    this.setState((prev) => ({
       isEdit: false,
-    });
+      nsRefreshKey: prev.nsRefreshKey + 1,
+    }));
   };
 
   handleChange = (page: number) => {
@@ -119,7 +124,7 @@ class EnvList extends React.Component<Props, State> {
 
   render() {
     const { envTotal, envs, userInfo } = this.props;
-    const { visibleEnvDialog, isEdit, envItem } = this.state;
+    const { visibleEnvDialog, isEdit, envItem, nsRefreshKey } = this.state;
     return (
       <div>
         <ListTitle
@@ -142,6 +147,8 @@ class EnvList extends React.Component<Props, State> {
             </Permission>,
           ]}
         />
+
+        <UnusedDevNamespacesBar userInfo={userInfo} refreshTrigger={nsRefreshKey} />
 
         <TableList
           list={scopedTo(envs, this.props.currentProject, (e: Env) => e.project?.name)}

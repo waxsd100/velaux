@@ -118,6 +118,9 @@ func (p *envServiceImpl) resolveEnvNamespace(ctx context.Context, envName string
 	if err != nil {
 		return "", nil, err
 	}
+	if err := requireAuthorizedProject(ctx, env.Project); err != nil {
+		return "", nil, err
+	}
 	ns := &corev1.Namespace{}
 	if err := p.KubeClient.Get(ctx, k8stypes.NamespacedName{Name: env.Namespace}, ns); err != nil {
 		if apierrors.IsNotFound(err) {

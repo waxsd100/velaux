@@ -18,6 +18,7 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 
 	apisv1 "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
 
@@ -58,6 +59,29 @@ func returns200(b *restful.RouteBuilder) {
 
 func returns500(b *restful.RouteBuilder) {
 	b.Returns(http.StatusInternalServerError, "Bummer, something went wrong", nil)
+}
+
+// whenQueryBool runs filter only when the boolean query parameter param is true.
+func whenQueryBool(param string, filter restful.FilterFunction) restful.FilterFunction {
+	return func(req *restful.Request, res *restful.Response, chain *restful.FilterChain) {
+		enabled, _ := strconv.ParseBool(req.QueryParameter(param))
+		if !enabled {
+			chain.ProcessFilter(req, res)
+			return
+		}
+		filter(req, res, chain)
+	}
+}
+
+// withDefaultClusterLocal sets clusterName="local" when absent in path parameters
+// so cluster/namespace RBAC checks match both cluster:*/namespace:* and cluster:local/namespace:*.
+func withDefaultClusterLocal(filter restful.FilterFunction) restful.FilterFunction {
+	return func(req *restful.Request, res *restful.Response, chain *restful.FilterChain) {
+		if req.PathParameter("clusterName") == "" {
+			req.PathParameters()["clusterName"] = "local"
+		}
+		filter(req, res, chain)
+	}
 }
 
 // InitAPIBean inits all API handlers, pass in the required parameter object.

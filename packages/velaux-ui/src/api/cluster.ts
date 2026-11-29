@@ -60,3 +60,23 @@ export function createClusterNamespace(params: { cluster: string; namespace: str
   const gurl = `${cluster}/${params.cluster}/namespaces`;
   return post(gurl, { namespace: params.namespace }).then((res) => res);
 }
+
+export interface UnusedDevNamespaceItem {
+  name: string;
+  createTime?: string;
+}
+
+export interface ListUnusedDevNamespacesResponse {
+  namespaces: UnusedDevNamespaceItem[];
+}
+
+export function listUnusedDevNamespaces(clusterName = 'local'): Promise<ListUnusedDevNamespacesResponse | undefined> {
+  const gurl = `${cluster}/${encodeURIComponent(clusterName)}/unused_dev_namespaces`;
+  return get(gurl, {});
+}
+
+export function deleteClusterNamespace(params: { cluster?: string; namespace: string }) {
+  const clusterName = params.cluster || 'local';
+  const gurl = `${cluster}/${encodeURIComponent(clusterName)}/namespaces/${encodeURIComponent(params.namespace)}`;
+  return rdelete(gurl, {});
+}

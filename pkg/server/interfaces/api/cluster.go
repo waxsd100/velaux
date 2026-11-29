@@ -105,6 +105,25 @@ func (c *Cluster) GetWebServiceRoute() *restful.WebService {
 		Returns(400, "Bad Request", bcode.Bcode{}).
 		Writes(apis.CreateClusterNamespaceResponse{}))
 
+	ws.Route(ws.GET("/{clusterName}/unused_dev_namespaces").To(c.listUnusedDevNamespaces).
+		Doc("list unused writable Dev namespaces in cluster").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Param(ws.PathParameter("clusterName", "name of the target cluster").DataType("string")).
+		Filter(c.RbacService.CheckPerm("cluster/namespace", "list")).
+		Returns(200, "OK", apis.ListUnusedDevNamespacesResponse{}).
+		Writes(apis.ListUnusedDevNamespacesResponse{}))
+
+	ws.Route(ws.DELETE("/{clusterName}/namespaces/{namespace}").To(c.deleteNamespace).
+		Doc("delete an unused writable Dev namespace in cluster").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Param(ws.PathParameter("clusterName", "name of the target cluster").DataType("string")).
+		Param(ws.PathParameter("namespace", "name of the Dev namespace to delete").DataType("string")).
+		Filter(c.RbacService.CheckPerm("cluster/namespace", "delete")).
+		Returns(200, "OK", apis.EmptyResponse{}).
+		Returns(400, "Bad Request", bcode.Bcode{}).
+		Returns(403, "Forbidden", bcode.Bcode{}).
+		Writes(apis.EmptyResponse{}))
+
 	ws.Route(ws.POST("/cloud_clusters/{provider}").To(c.listCloudClusters).
 		Doc("list cloud clusters").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
@@ -301,6 +320,32 @@ func (c *Cluster) createNamespace(req *restful.Request, res *restful.Response) {
 
 	// Write back response data
 	if err := res.WriteEntity(resp); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+}
+
+func (c *Cluster) listUnusedDevNamespaces(req *restful.Request, res *restful.Response) {
+	clusterName := req.PathParameter("clusterName")
+	resp, err := c.ClusterService.ListUnusedDevNamespaces(req.Request.Context(), clusterName)
+	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := res.WriteEntity(resp); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+}
+
+func (c *Cluster) deleteNamespace(req *restful.Request, res *restful.Response) {
+	clusterName := req.PathParameter("clusterName")
+	namespace := req.PathParameter("namespace")
+	if err := c.ClusterService.DeleteClusterNamespace(req.Request.Context(), clusterName, namespace); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := res.WriteEntity(apis.EmptyResponse{}); err != nil {
 		bcode.ReturnError(req, res, err)
 		return
 	}

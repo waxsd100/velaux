@@ -27,6 +27,7 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	pkgUtils "github.com/oam-dev/kubevela/pkg/utils"
 
 	"github.com/kubevela/velaux/pkg/server/domain/model"
 	"github.com/kubevela/velaux/pkg/server/domain/repository"
@@ -62,6 +63,9 @@ func (c *applicationServiceImpl) allCRsTerminatingInWritableDev(ctx context.Cont
 func (c *applicationServiceImpl) ForceDeleteApplication(ctx context.Context, app *model.Application) error {
 	if app == nil || app.IsReadOnly() {
 		return bcode.ErrApplicationRefusedDelete
+	}
+	if err := requireAuthorizedProject(ctx, app.Project); err != nil {
+		return err
 	}
 	crs, err := c.GetApplicationCR(ctx, app)
 	if err != nil {
@@ -127,7 +131,7 @@ func hasComponentInSpec(app *v1beta1.Application, compName string) bool {
 func (c *applicationServiceImpl) pruneDeletedComponentDependsOn(ctx context.Context, app *model.Application, deletedCompName string) {
 	list, err := c.Store.List(ctx, &model.ApplicationComponent{AppPrimaryKey: app.PrimaryKey()}, &datastore.ListOptions{})
 	if err != nil {
-		klog.Warningf("list components while pruning dependsOn for %s/%s: %v", app.Name, deletedCompName, err)
+		klog.Warningf("list components while pruning dependsOn for %s/%s: %v", pkgUtils.Sanitize(app.Name), pkgUtils.Sanitize(deletedCompName), err)
 		return
 	}
 	for _, entity := range list {
@@ -147,7 +151,7 @@ func (c *applicationServiceImpl) pruneDeletedComponentDependsOn(ctx context.Cont
 		if changed {
 			comp.DependsOn = filtered
 			if putErr := c.Store.Put(ctx, comp); putErr != nil {
-				klog.Warningf("prune dependsOn %s from component %s/%s: %v", deletedCompName, app.Name, comp.Name, putErr)
+				klog.Warningf("prune dependsOn %s from component %s/%s: %v", pkgUtils.Sanitize(deletedCompName), pkgUtils.Sanitize(app.Name), pkgUtils.Sanitize(comp.Name), putErr)
 			}
 		}
 	}
@@ -168,13 +172,13 @@ func (c *applicationServiceImpl) syncDevClusterOnComponentDelete(ctx context.Con
 
 	remaining, err := c.Store.Count(ctx, &model.ApplicationComponent{AppPrimaryKey: app.PrimaryKey()}, nil)
 	if err != nil {
-		klog.Warningf("count remaining components for app %s after deleting %s: %v", app.Name, deletedCompName, err)
+		klog.Warningf("count remaining components for app %s after deleting %s: %v", pkgUtils.Sanitize(app.Name), pkgUtils.Sanitize(deletedCompName), err)
 		return
 	}
 
 	envBindings, err := c.EnvBindingService.GetEnvBindings(ctx, app)
 	if err != nil {
-		klog.Warningf("list envbindings for app %s after deleting component %s: %v", app.Name, deletedCompName, err)
+		klog.Warningf("list envbindings for app %s after deleting component %s: %v", pkgUtils.Sanitize(app.Name), pkgUtils.Sanitize(deletedCompName), err)
 		return
 	}
 
@@ -207,9 +211,9 @@ func (c *applicationServiceImpl) syncDevEnvBindingOnComponentDelete(ctx context.
 			AppDeployName: deployName,
 		})
 		if recycleErr != nil {
-			klog.Warningf("auto-recycle app %s in dev env %s after deleting last component %s failed: %v", app.Name, eb.Name, deletedCompName, recycleErr)
+			klog.Warningf("auto-recycle app %s in dev env %s after deleting last component %s failed: %v", pkgUtils.Sanitize(app.Name), pkgUtils.Sanitize(eb.Name), pkgUtils.Sanitize(deletedCompName), recycleErr)
 		} else {
-			klog.Infof("auto-recycled app %s from dev env %s after deleting last component %s", app.Name, eb.Name, deletedCompName)
+			klog.Infof("auto-recycled app %s from dev env %s after deleting last component %s", pkgUtils.Sanitize(app.Name), pkgUtils.Sanitize(eb.Name), pkgUtils.Sanitize(deletedCompName))
 		}
 		return
 	}
@@ -227,8 +231,8 @@ func (c *applicationServiceImpl) syncDevEnvBindingOnComponentDelete(ctx context.
 		Force:        true,
 		Note:         fmt.Sprintf("auto-sync after deleting component %s", deletedCompName),
 	}); deployErr != nil {
-		klog.Warningf("auto-redeploy app %s in dev env %s after deleting component %s failed: %v", app.Name, eb.Name, deletedCompName, deployErr)
+		klog.Warningf("auto-redeploy app %s in dev env %s after deleting component %s failed: %v", pkgUtils.Sanitize(app.Name), pkgUtils.Sanitize(eb.Name), pkgUtils.Sanitize(deletedCompName), deployErr)
 	} else {
-		klog.Infof("auto-redeployed app %s in dev env %s after deleting component %s", app.Name, eb.Name, deletedCompName)
+		klog.Infof("auto-redeployed app %s in dev env %s after deleting component %s", pkgUtils.Sanitize(app.Name), pkgUtils.Sanitize(eb.Name), pkgUtils.Sanitize(deletedCompName))
 	}
 }

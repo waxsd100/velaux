@@ -84,6 +84,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Doc("delete one application").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("application", "delete")).
+		Filter(whenQueryBool("force", c.RbacService.CheckPerm("envBinding", "recycle"))).
 		Filter(c.appCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string")).
 		Param(ws.QueryParameter("force", "Recycle deployed Dev environments and force delete the application").DataType("boolean").Required(false)).
@@ -1628,6 +1629,10 @@ func (c *application) appCheckFilter(req *restful.Request, res *restful.Response
 	app, err := c.ApplicationService.GetApplication(req.Request.Context(), req.PathParameter("appName"))
 	if err != nil {
 		bcode.ReturnError(req, res, err)
+		return
+	}
+	if authorized, ok := utils.ProjectFrom(req.Request.Context()); ok && authorized != "" && authorized != app.Project {
+		bcode.ReturnError(req, res, bcode.ErrProjectNotAuthorized)
 		return
 	}
 	req.Request = req.Request.WithContext(context.WithValue(req.Request.Context(), &apis.CtxKeyApplication, app))

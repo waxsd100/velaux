@@ -1260,6 +1260,11 @@ func (c *applicationServiceImpl) convertRevisionModelToBase(ctx context.Context,
 
 // DeleteApplication delete application
 func (c *applicationServiceImpl) DeleteApplication(ctx context.Context, app *model.Application) error {
+	if app != nil {
+		if err := requireAuthorizedProject(ctx, app.Project); err != nil {
+			return err
+		}
+	}
 	crs, err := c.GetApplicationCR(ctx, app)
 	if err != nil {
 		return err
@@ -1580,6 +1585,11 @@ func (c *applicationServiceImpl) initCreateDefaultTrait(component *model.Applica
 }
 
 func (c *applicationServiceImpl) DeleteComponent(ctx context.Context, app *model.Application, component *model.ApplicationComponent) error {
+	if app != nil {
+		if err := requireAuthorizedProject(ctx, app.Project); err != nil {
+			return err
+		}
+	}
 	if component.Main {
 		return bcode.ErrApplicationComponentNotAllowDelete
 	}

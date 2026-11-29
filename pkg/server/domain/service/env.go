@@ -47,6 +47,7 @@ type EnvService interface {
 	ListEnvs(ctx context.Context, page, pageSize int, listOption apisv1.ListEnvOptions) (*apisv1.ListEnvResponse, error)
 	ListEnvCount(ctx context.Context, listOption apisv1.ListEnvOptions) (int64, error)
 	DeleteEnv(ctx context.Context, envName string) error
+	DeleteEnvWithOptions(ctx context.Context, envName string, deleteNamespace bool) error
 	CreateEnv(ctx context.Context, req apisv1.CreateEnvRequest) (*apisv1.Env, error)
 	UpdateEnv(ctx context.Context, envName string, req apisv1.UpdateEnvRequest) (*apisv1.Env, error)
 	ListEnvSecrets(ctx context.Context, envName string) (*apisv1.ListEnvSecretsResponse, error)
@@ -83,6 +84,9 @@ func (p *envServiceImpl) DeleteEnv(ctx context.Context, envName string) error {
 		if errors.Is(err, datastore.ErrRecordNotExist) {
 			return nil
 		}
+		return err
+	}
+	if err := requireAuthorizedProject(ctx, env.Project); err != nil {
 		return err
 	}
 	// reset the labels
@@ -183,6 +187,9 @@ func (p *envServiceImpl) UpdateEnv(ctx context.Context, name string, req apisv1.
 	if err != nil {
 		klog.Errorf("check if env name exists failure %s", err.Error())
 		return nil, bcode.ErrEnvNotExisted
+	}
+	if err := requireAuthorizedProject(ctx, env.Project); err != nil {
+		return nil, err
 	}
 	if req.Alias != "" {
 		env.Alias = req.Alias

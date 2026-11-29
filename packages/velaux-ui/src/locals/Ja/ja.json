@@ -1685,5 +1685,18 @@
   "Recycle Deployed Resources & Delete Application": "デプロイ済みリソースの回収とアプリケーション削除",
   "This application is currently deployed. Recycle all deployed resources (Pods, Services, PVCs) in Dev environments and delete the application?": "このアプリケーションは現在環境にデプロイされています。開発環境（Dev）上の Pod・Service・PVC などのリソースを一括回収（削除）したうえで、アプリケーションを削除しますか？",
   "Clean Up Applications & Delete Environment": "環境内アプリケーションの一括回収と環境削除",
-  "Environment \"{{env}}\" still contains applications ({{apps}}). Recycle their deployed resources in this Dev environment, remove them, and delete the environment?": "環境「{{env}}」にはまだアプリケーション（{{apps}}）が存在します。この開発環境上のデプロイ済みリソース（Pod 等）を回収してアプリケーションの紐付け／本体を整理したうえで、環境を削除しますか？"
+  "Environment \"{{env}}\" still contains applications ({{apps}}). Recycle their deployed resources in this Dev environment, remove them, and delete the environment?": "環境「{{env}}」にはまだアプリケーション（{{apps}}）が存在します。この開発環境上のデプロイ済みリソース（Pod 等）を回収してアプリケーションの紐付け／本体を整理したうえで、環境を削除しますか？",
+  "Unused Dev Namespaces remaining in cluster:": "未使用の Dev Namespace（環境・ターゲット削除済み）が残っています:",
+  "Delete Namespace": "Namespace を削除",
+  "Delete All Unused Namespaces": "未使用 Namespace を一括削除",
+  "Delete Unused Dev Namespace": "未使用 Dev Namespace の削除",
+  "Delete Kubernetes Namespace \"{{ns}}\"? Any remaining Secrets or resources inside this Dev namespace will also be permanently deleted.": "Kubernetes Namespace「{{ns}}」を完全に削除しますか？（この Dev Namespace 内に残っている Secret 等のリソースもすべて削除されます）",
+  "Namespace \"{{ns}}\" deleted": "Namespace「{{ns}}」を削除しました",
+  "Delete All Unused Dev Namespaces": "未使用 Dev Namespace の一括削除",
+  "Delete all unused Dev Kubernetes Namespaces ({{names}})?": "未使用の Dev Kubernetes Namespace（{{names}}）をすべて完全に削除しますか？",
+  "Deleted unused Dev namespaces": "未使用の Dev Namespace を削除しました",
+  "Also delete exclusive Delivery Target and Kubernetes Namespace ({{ns}})": "専用の配信ターゲットと Kubernetes Namespace（{{ns}}）本体も一緒に削除する",
+  "Also delete Kubernetes Namespace ({{ns}})": "紐づく Kubernetes Namespace（{{ns}}）本体も一緒に削除する",
+  "only unpromoted writable Dev namespaces can be deleted": "削除できるのは本番未昇格の開発環境（Dev Namespace）のみです（本番・保護された Namespace は削除不可）",
+  "namespace cannot be deleted while still referenced by an environment, target, or deployed application": "環境・配信ターゲット・デプロイ済みアプリケーションから参照されている間は Namespace を削除できません"
 }

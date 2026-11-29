@@ -1,5 +1,5 @@
 import { ColumnProps } from '@alifd/next/types/table';
-import { Table, Message, Dialog } from '@alifd/next';
+import { Table, Message, Dialog, Checkbox } from '@alifd/next';
 import { Link } from 'dva/router';
 import React, { Component } from 'react';
 import { RowAction } from '../../../../components/RowAction';
@@ -45,7 +45,7 @@ type State = {
 class TableList extends Component<Props, State> {
   state: State = {};
 
-  cascadeDeleteEnvApps = async (record: Env, apps: ApplicationBase[]) => {
+  cascadeDeleteEnvApps = async (record: Env, apps: ApplicationBase[], deleteNamespace?: boolean) => {
     const envName = record.name || '';
     for (const app of apps) {
       const ebRes: { envBindings?: EnvBinding[] } | undefined = await getApplicationEnvbinding({ appName: app.name });
@@ -71,16 +71,47 @@ class TableList extends Component<Props, State> {
         }
       }
     }
-    const re = await deleteEnv({ name: envName });
+    const re = await deleteEnv({ name: envName, deleteNamespace });
     if (re) {
       Message.success(i18n.t('Environment deleted successfully').toString());
       this.props.updateEnvList();
     }
   };
 
-  onDelete = (record: Env) => {
+  canDeleteDevNamespace = (nsName: string) => {
+    if (!nsName.startsWith('dev-')) {
+      return false;
+    }
+    const { userInfo } = this.props;
+    return (
+      checkPermission({ resource: 'target:*', action: 'delete' }, '', userInfo) &&
+      checkPermission({ resource: 'cluster:local/namespace:*', action: 'delete' }, '', userInfo)
+    );
+  };
+
+  canCleanupEnvApps = (projectName?: string) => {
+    if (!projectName) {
+      return false;
+    }
+    const { userInfo } = this.props;
+    return (
+      checkPermission({ resource: `project:${projectName}/application:*`, action: 'delete' }, projectName, userInfo) &&
+      checkPermission(
+        { resource: `project:${projectName}/application:*/envBinding:*`, action: 'recycle' },
+        projectName,
+        userInfo
+      ) &&
+      checkPermission(
+        { resource: `project:${projectName}/application:*/envBinding:*`, action: 'delete' },
+        projectName,
+        userInfo
+      )
+    );
+  };
+
+  onDelete = (record: Env, deleteNamespace?: boolean) => {
     const envName = record.name || '';
-    deleteEnv({ name: envName }, true)
+    deleteEnv({ name: envName, deleteNamespace }, true)
       .then((re) => {
         if (re) {
           Message.success(i18n.t('Environment deleted successfully').toString());
@@ -88,7 +119,7 @@ class TableList extends Component<Props, State> {
         }
       })
       .catch(async (err: APIError) => {
-        if (err && err.BusinessCode === ERR_ENV_HAS_APPS) {
+        if (err && err.BusinessCode === ERR_ENV_HAS_APPS && this.canCleanupEnvApps(record.project?.name)) {
           const appRes: { applications?: ApplicationBase[] } | undefined = await getApplicationList({
             env: envName,
             project: record.project?.name,
@@ -96,17 +127,40 @@ class TableList extends Component<Props, State> {
           const apps = appRes?.applications || [];
           if (apps.length > 0) {
             const appNames = apps.map((a) => (a.alias ? `${a.alias} (${a.name})` : a.name)).join(', ');
+            const nsName = record.namespace || '';
+            const canDeleteNs = this.canDeleteDevNamespace(nsName);
+            let cascadeNs = canDeleteNs && (deleteNamespace !== undefined ? deleteNamespace : true);
             Dialog.confirm({
               type: 'confirm',
               title: i18n.t('Clean Up Applications & Delete Environment').toString(),
-              content: i18n
-                .t(
-                  'Environment "{{env}}" still contains applications ({{apps}}). Recycle their deployed resources in this Dev environment, remove them, and delete the environment?',
-                  { env: record.alias || envName, apps: appNames }
-                )
-                .toString(),
+              content: (
+                <div>
+                  <div>
+                    {i18n
+                      .t(
+                        'Environment "{{env}}" still contains applications ({{apps}}). Recycle their deployed resources in this Dev environment, remove them, and delete the environment?',
+                        { env: record.alias || envName, apps: appNames }
+                      )
+                      .toString()}
+                  </div>
+                  {canDeleteNs && (
+                    <div style={{ marginTop: 10 }}>
+                      <Checkbox
+                        defaultChecked={cascadeNs}
+                        onChange={(checked) => {
+                          cascadeNs = Boolean(checked);
+                        }}
+                      >
+                        {i18n
+                          .t('Also delete exclusive Delivery Target and Kubernetes Namespace ({{ns}})', { ns: nsName })
+                          .toString()}
+                      </Checkbox>
+                    </div>
+                  )}
+                </div>
+              ),
               locale: locale().Dialog,
-              onOk: () => this.cascadeDeleteEnvApps(record, apps),
+              onOk: () => this.cascadeDeleteEnvApps(record, apps, cascadeNs),
             });
             return;
           }
@@ -247,11 +301,36 @@ class TableList extends Component<Props, State> {
                   label="Remove"
                   danger
                   onClick={() => {
+                    const nsName = record.namespace || '';
+                    const canDeleteNs = this.canDeleteDevNamespace(nsName);
+                    let deleteNs = canDeleteNs;
                     Dialog.confirm({
                       type: 'confirm',
-                      content: <Translation>Unrecoverable after deletion, are you sure to delete it?</Translation>,
+                      content: (
+                        <div>
+                          <div>
+                            <Translation>Unrecoverable after deletion, are you sure to delete it?</Translation>
+                          </div>
+                          {canDeleteNs && (
+                            <div style={{ marginTop: 10 }}>
+                              <Checkbox
+                                defaultChecked
+                                onChange={(checked) => {
+                                  deleteNs = Boolean(checked);
+                                }}
+                              >
+                                {i18n
+                                  .t('Also delete exclusive Delivery Target and Kubernetes Namespace ({{ns}})', {
+                                    ns: nsName,
+                                  })
+                                  .toString()}
+                              </Checkbox>
+                            </div>
+                          )}
+                        </div>
+                      ),
                       onOk: () => {
-                        this.onDelete(record);
+                        this.onDelete(record, deleteNs);
                       },
                       locale: locale().Dialog,
                     });

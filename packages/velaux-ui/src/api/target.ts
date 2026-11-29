@@ -19,8 +19,11 @@ export function createTarget(params: Target) {
   return post(url, params);
 }
 
-export function deleteTarget(params: { name: string }) {
+export function deleteTarget(params: { name: string; deleteNamespace?: boolean }) {
   const url = isMock ? gettarget_mock : `${targetURL}/${params.name}`;
+  if (params.deleteNamespace) {
+    return rdelete(url, { params: { deleteNamespace: true } });
+  }
   return rdelete(url, params);
 }
 

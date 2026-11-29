@@ -80,7 +80,8 @@ func (v *velaQLServiceImpl) QueryView(ctx context.Context, velaQL, project strin
 	viewNamespace := ""
 	ctx = request.WithUser(ctx, nil)
 	if project != "" {
-		namespaces, err := v.projectNamespaces(ctx, project)
+		var namespaces []string
+		viewNamespace, namespaces, err = v.projectNamespaces(ctx, project)
 		if err != nil {
 			return nil, err
 		}
@@ -91,7 +92,6 @@ func (v *velaQLServiceImpl) QueryView(ctx context.Context, velaQL, project strin
 			ctx = request.WithUser(ctx, &user.DefaultInfo{Name: name, Groups: []string{utils.KubeVelaProjectGroupPrefix + project, auth.KubeVelaClientGroup}})
 		}
 		cli = query.Guard(v.ServerKubeClient, namespaces)
-		viewNamespace = namespaces[0]
 	}
 	view, err := v.loadView(ctx, viewNamespace, q.View)
 	if err != nil {
@@ -125,26 +125,31 @@ func (v *velaQLServiceImpl) QueryView(ctx context.Context, velaQL, project strin
 }
 
 // projectNamespaces are the namespaces a project's Applications run in on the
-// hub: its own first, then its environments'.
-func (v *velaQLServiceImpl) projectNamespaces(ctx context.Context, project string) ([]string, error) {
+// hub: its own first (when not a shared placeholder/protected namespace), then its environments'.
+func (v *velaQLServiceImpl) projectNamespaces(ctx context.Context, project string) (string, []string, error) {
 	p := &model.Project{Name: project}
 	if err := v.Store.Get(ctx, p); err != nil {
 		if errors.Is(err, datastore.ErrRecordNotExist) {
-			return nil, bcode.ErrProjectIsNotExist
+			return "", nil, bcode.ErrProjectIsNotExist
 		}
-		return nil, err
+		return "", nil, err
 	}
-	namespaces := []string{p.GetNamespace()}
+	var viewNamespace string
+	var namespaces []string
+	if pns := p.GetNamespace(); pns != "" && !shouldSkipProjectPrivileges(p) {
+		viewNamespace = pns
+		namespaces = append(namespaces, pns)
+	}
 	envs, err := v.Store.List(ctx, &model.Env{Project: project}, nil)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	for _, entity := range envs {
-		if ns := entity.(*model.Env).Namespace; ns != "" && ns != namespaces[0] {
+		if ns := entity.(*model.Env).Namespace; ns != "" && (viewNamespace == "" || ns != viewNamespace) {
 			namespaces = append(namespaces, ns)
 		}
 	}
-	return namespaces, nil
+	return viewNamespace, namespaces, nil
 }
 
 // loadView is the CUE of the view named name: the project's, from namespace,

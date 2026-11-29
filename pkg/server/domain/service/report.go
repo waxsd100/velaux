@@ -112,8 +112,10 @@ func (r *reportServiceImpl) ListReports(ctx context.Context, project string) (*a
 		return nil, err
 	}
 	local := &corev1.ConfigMapList{}
-	if err := r.KubeClient.List(ctx, local, client.InNamespace(namespace), client.MatchingLabels{reportLabel: True}); err != nil {
-		return nil, err
+	if !shouldSkipProjectPrivileges(&model.Project{Name: project, Namespace: namespace}) {
+		if err := r.KubeClient.List(ctx, local, client.InNamespace(namespace), client.MatchingLabels{reportLabel: True}); err != nil && !apierrors.IsForbidden(err) {
+			return nil, err
+		}
 	}
 	global := &corev1.ConfigMapList{}
 	unavailable := false
@@ -203,15 +205,17 @@ func (r *reportServiceImpl) findReport(ctx context.Context, project, id string) 
 	if err != nil {
 		return nil, "", err
 	}
+	if !shouldSkipProjectPrivileges(&model.Project{Name: project, Namespace: namespace}) {
+		cm := &corev1.ConfigMap{}
+		err = r.KubeClient.Get(ctx, k8stypes.NamespacedName{Namespace: namespace, Name: id}, cm)
+		if err == nil && cm.Labels[reportLabel] == True {
+			return cm, reportScopeLocal, nil
+		}
+		if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsForbidden(err) {
+			return nil, "", err
+		}
+	}
 	cm := &corev1.ConfigMap{}
-	err = r.KubeClient.Get(ctx, k8stypes.NamespacedName{Namespace: namespace, Name: id}, cm)
-	if err == nil && cm.Labels[reportLabel] == True {
-		return cm, reportScopeLocal, nil
-	}
-	if err != nil && !apierrors.IsNotFound(err) {
-		return nil, "", err
-	}
-	cm = &corev1.ConfigMap{}
 	err = r.ServerKubeClient.Get(ctx, k8stypes.NamespacedName{Namespace: types.DefaultKubeVelaNS, Name: id}, cm)
 	if err == nil && cm.Labels[reportLabel] == True {
 		return cm, reportScopeGlobal, nil

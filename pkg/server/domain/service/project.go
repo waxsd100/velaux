@@ -20,6 +20,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"strings"
 
 	terraformapi "github.com/oam-dev/terraform-controller/api/v1beta1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -37,6 +39,12 @@ import (
 	apiutils "github.com/kubevela/velaux/pkg/server/utils"
 	"github.com/kubevela/velaux/pkg/server/utils/bcode"
 )
+
+const envDisableProjectNamespace = "VELAUX_DISABLE_PROJECT_NAMESPACE"
+
+func isProjectNamespaceDisabled() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv(envDisableProjectNamespace)), "true")
+}
 
 // ProjectService project manage service.
 type ProjectService interface {
@@ -68,6 +76,41 @@ func NewProjectService() ProjectService {
 	return &projectServiceImpl{}
 }
 
+// Init migrates legacy project namespace settings and cleans up unused develop namespace when project-dedicated namespaces are disabled.
+func (p *projectServiceImpl) Init(ctx context.Context) error {
+	if !isProjectNamespaceDisabled() || p.Store == nil {
+		return nil
+	}
+	const developProjectName = "develop"
+	pro := &model.Project{Name: developProjectName}
+	if err := p.Store.Get(ctx, pro); err != nil {
+		if errors.Is(err, datastore.ErrRecordNotExist) {
+			return nil
+		}
+		return err
+	}
+	referenced, err := collectReferencedLocalNamespaces(ctx, p.Store)
+	if err != nil {
+		return err
+	}
+	if _, used := referenced[developProjectName]; used {
+		return nil
+	}
+	if pro.GetNamespace() == developProjectName {
+		pro.Namespace = model.DefaultInitNamespace
+		if err := p.Store.Put(ctx, pro); err != nil {
+			return err
+		}
+		klog.Infof("migrated project %s namespace to %s", developProjectName, model.DefaultInitNamespace)
+	}
+	if pro.GetNamespace() == model.DefaultInitNamespace {
+		if nsErr := deleteDevNamespaceIfUnused(apiutils.WithProject(ctx, ""), p.Store, p.K8sClient, developProjectName); nsErr != nil {
+			klog.Warningf("cleanup unused %s namespace failed: %v", developProjectName, nsErr)
+		}
+	}
+	return nil
+}
+
 // GetProject get project
 func (p *projectServiceImpl) GetProject(ctx context.Context, projectName string) (*model.Project, error) {
 	project := &model.Project{Name: projectName}
@@ -76,13 +119,6 @@ func (p *projectServiceImpl) GetProject(ctx context.Context, projectName string)
 			return nil, bcode.ErrProjectIsNotExist
 		}
 		return nil, err
-	}
-	if _, err := utils.GetNamespace(ctx, p.K8sClient, project.GetNamespace()); err != nil {
-		if apierrors.IsNotFound(err) {
-			if err := utils.CreateNamespace(ctx, p.K8sClient, projectName); err != nil && !apierrors.IsAlreadyExists(err) {
-				return nil, bcode.ErrProjectNamespaceFail
-			}
-		}
 	}
 	return project, nil
 }
@@ -161,7 +197,7 @@ func (p *projectServiceImpl) ListProjects(ctx context.Context, page, pageSize in
 
 // DeleteProject delete a project
 func (p *projectServiceImpl) DeleteProject(ctx context.Context, name string) error {
-	_, err := p.GetProject(ctx, name)
+	project, err := p.GetProject(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -217,7 +253,28 @@ func (p *projectServiceImpl) DeleteProject(ctx context.Context, name string) err
 		return err
 	}
 
-	return managePrivilegesForProject(ctx, p.K8sClient, &model.Project{Name: name}, true)
+	return managePrivilegesForProject(apiutils.WithProject(ctx, ""), p.K8sClient, project, true)
+}
+
+func resolveNewProjectNamespace(ctx context.Context, cli client.Client, req apisv1.CreateProjectRequest) (string, error) {
+	if req.Namespace == "" && isProjectNamespaceDisabled() {
+		return model.DefaultInitNamespace, nil
+	}
+	namespace := req.Namespace
+	if namespace == "" {
+		namespace = req.Name
+	}
+	if isProjectNamespaceDisabled() && namespace == model.DefaultInitNamespace {
+		return namespace, nil
+	}
+	if err := utils.CreateNamespace(ctx, cli, namespace); err != nil && !apierrors.IsAlreadyExists(err) {
+		if req.Namespace == "" && apierrors.IsForbidden(err) {
+			klog.Infof("project namespace creation for %s forbidden by policy; falling back to %s", utils.Sanitize(req.Name), model.DefaultInitNamespace)
+			return model.DefaultInitNamespace, nil
+		}
+		return "", bcode.ErrProjectNamespaceFail
+	}
+	return namespace, nil
 }
 
 // CreateProject create project
@@ -244,13 +301,10 @@ func (p *projectServiceImpl) CreateProject(ctx context.Context, req apisv1.Creat
 		}
 	}
 
-	namespace := req.Namespace
-	if namespace == "" {
-		namespace = req.Name
-	}
 	createCtx := apiutils.WithProject(ctx, "")
-	if err := utils.CreateNamespace(createCtx, p.K8sClient, namespace); err != nil && !apierrors.IsAlreadyExists(err) {
-		return nil, bcode.ErrProjectNamespaceFail
+	namespace, err := resolveNewProjectNamespace(createCtx, p.K8sClient, req)
+	if err != nil {
+		return nil, err
 	}
 	newProject := &model.Project{
 		Name:        req.Name,
@@ -275,9 +329,24 @@ func (p *projectServiceImpl) CreateProject(ctx context.Context, req apisv1.Creat
 	return ConvertProjectModel2Base(newProject, user), nil
 }
 
+func shouldSkipProjectPrivileges(project *model.Project) bool {
+	ns := project.GetNamespace()
+	if ns == "" {
+		return true
+	}
+	if project.Name != model.DefaultInitName && isProtectedNamespaceByName(ns) {
+		return true
+	}
+	return isProjectNamespaceDisabled() && isProtectedNamespaceByName(ns)
+}
+
 // managePrivilegesForProject grant or revoke privileges for project
 func managePrivilegesForProject(ctx context.Context, cli client.Client, project *model.Project, revoke bool) error {
-	p := &auth.ApplicationPrivilege{Cluster: types.ClusterLocalName, Namespace: project.Namespace}
+	if cli == nil || project == nil || shouldSkipProjectPrivileges(project) {
+		return nil
+	}
+	ns := project.GetNamespace()
+	p := &auth.ApplicationPrivilege{Cluster: types.ClusterLocalName, Namespace: ns}
 	identity := &auth.Identity{Groups: []string{apiutils.KubeVelaProjectGroupPrefix + project.Name}}
 	writer := &bytes.Buffer{}
 	f, msg := auth.GrantPrivileges, grantMsg
@@ -285,6 +354,10 @@ func managePrivilegesForProject(ctx context.Context, cli client.Client, project 
 		f, msg = auth.RevokePrivileges, revokeMsg
 	}
 	if err := f(ctx, cli, []auth.PrivilegeDescription{p}, identity, writer); err != nil {
+		if (revoke && apierrors.IsNotFound(err)) || apierrors.IsForbidden(err) {
+			klog.Warningf("skip project privilege sync for %s in namespace %s: %v", utils.Sanitize(project.Name), utils.Sanitize(ns), err)
+			return nil
+		}
 		return err
 	}
 	klog.Infof("%s: %s", msg, writer.String())
@@ -319,7 +392,7 @@ func (p *projectServiceImpl) UpdateProject(ctx context.Context, projectName stri
 	if err != nil {
 		return nil, err
 	}
-	if err := managePrivilegesForProject(ctx, p.K8sClient, project, false); err != nil {
+	if err := managePrivilegesForProject(apiutils.WithProject(ctx, ""), p.K8sClient, project, false); err != nil {
 		return nil, err
 	}
 	return ConvertProjectModel2Base(project, user), nil

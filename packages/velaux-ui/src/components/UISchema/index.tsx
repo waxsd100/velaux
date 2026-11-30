@@ -1124,8 +1124,22 @@ class UISchema extends Component<Props, State> {
               >
                 <SecretSelect
                   disabled={disableEdit}
-                  setKeys={(keys: string[]) => {
+                  setKeys={(keys: string[], userTriggered?: boolean) => {
                     this.setState({ secretKeys: keys });
+                    if (userTriggered) {
+                      const currentKey = this.form.getValue('key');
+                      if (!currentKey) {
+                        const parentEnvNameRaw =
+                          this.props.parentScope?.parent?.getValues()?.name ??
+                          this.props.parentScope?.getValues()?.name;
+                        const parentEnvName = typeof parentEnvNameRaw === 'string' ? parentEnvNameRaw.trim() : '';
+                        if (keys.length === 1) {
+                          this.form.setValue('key', keys[0]);
+                        } else if (parentEnvName && (keys.length === 0 || keys.includes(parentEnvName))) {
+                          this.form.setValue('key', parentEnvName);
+                        }
+                      }
+                    }
                   }}
                   {...init(param.jsonKey, {
                     initValue: this.props.value?.name || param.validate?.defaultValue,
@@ -1134,7 +1148,10 @@ class UISchema extends Component<Props, State> {
                 />
               </Form.Item>
             );
-          case 'SecretKeySelect':
+          case 'SecretKeySelect': {
+            const parentEnvNameRaw =
+              this.props.parentScope?.parent?.getValues()?.name ?? this.props.parentScope?.getValues()?.name;
+            const suggestedKey = typeof parentEnvNameRaw === 'string' ? parentEnvNameRaw.trim() : '';
             return (
               <Form.Item
                 required={required}
@@ -1152,6 +1169,7 @@ class UISchema extends Component<Props, State> {
                 <SecretKeySelect
                   disabled={disableEdit}
                   secretKeys={this.state.secretKeys}
+                  suggestedKey={suggestedKey}
                   {...init(param.jsonKey, {
                     initValue: this.props.value?.key || param.validate?.defaultValue,
                     rules: convertRule(param.validate),
@@ -1159,6 +1177,7 @@ class UISchema extends Component<Props, State> {
                 />
               </Form.Item>
             );
+          }
           case 'CPUNumber':
             return (
               <Form.Item

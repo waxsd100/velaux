@@ -1716,5 +1716,16 @@
   "Resolution Preview": "変換プレビュー",
   "Secret references inside a URL use Kubernetes $(VAR) expansion from a preceding secretKeyRef. For production promotion via vela-promote, separate HOST / USER / PASSWORD variables are recommended.": "URL 内のシークレット参照は直前の secretKeyRef 変数を参照する Kubernetes の $(VAR) 展開に変換されます（vela-promote で本番昇格する場合は HOST / USER / PASSWORD を分けて渡す構成を推奨します）。",
   "Overwrite existing env vars with the same name": "既存の同名環境変数を上書きする",
-  "Add referenced services to Depends On": "参照したサービスを依存先（Depends On）に自動追加"
+  "Add referenced services to Depends On": "参照したサービスを依存先（Depends On）に自動追加",
+  "Add secretKeyRef": "secretKeyRef を追加",
+  "Quick Add secretKeyRef Environment Variables": "secretKeyRef 環境変数をかんたん追加",
+  "Added secretKeyRef environment variables": "secretKeyRef 環境変数を追加しました",
+  "Select an existing Secret or enter a Secret name and keys to add Kubernetes secretKeyRef environment variables in one step.": "既存のシークレットから選ぶか、シークレット名とキー名（または .env）を入力するだけで Kubernetes の secretKeyRef 環境変数をまとめて設定できます。",
+  "Same as env name": "環境変数名と同じ",
+  "Select from Existing Keys": "既存 Secret のキーから選択",
+  "Enter Keys / Paste .env": "キー名入力 / .env 貼り付け",
+  "Check keys to inject and optionally customize the container env var name": "注入するキーを選択してください（必要であればコンテナ側の環境変数名を変更できます）",
+  "Select All": "すべて選択",
+  "Also create/update Secret in Dev environment": "入力した値で開発環境の Secret も同時に作成・更新する",
+  "Secret saved": "Secret を保存しました"
 }

@@ -47,6 +47,7 @@ import {
   SERVICE_CATALOG,
   detectDatabaseServices,
   detectServiceKindForComponent,
+  extractSecretRefs,
   hasConfigurableExtensions,
   hasPgStatStatementsArg,
   mergeEnvVars,
@@ -55,11 +56,12 @@ import {
 } from '../../../../utils/serviceAutofill';
 import type { DetectedService, EnvVarEntry } from '../../../../utils/serviceAutofill';
 import EnvRefEditorDialog from '../EnvRefEditorDialog';
+import SecretKeyRefDialog from '../SecretKeyRefDialog';
 import ServiceExtensionsDialog from '../ServiceExtensionsDialog';
 
 import './index.less';
 import '../ComponentList/index.less';
-import { AiOutlineAppstoreAdd, AiOutlineLink, AiOutlinePlus, AiOutlineSwap } from 'react-icons/ai';
+import { AiOutlineAppstoreAdd, AiOutlineKey, AiOutlineLink, AiOutlinePlus, AiOutlineSwap } from 'react-icons/ai';
 import type { ComponentDependency } from '@velaux/data';
 import type { DependencyItem } from '../../../../utils/dependencies';
 
@@ -105,9 +107,11 @@ type State = {
   siblingComponents: EnvRefComponentInput[];
   detectedServices: DetectedService[];
   envSecrets: EnvSecretItem[];
+  devEnvName: string;
   selectedSecretName: string;
   visibleServiceExtensions: boolean;
   visibleEnvRefEditor: boolean;
+  visibleSecretKeyRefDialog: boolean;
 };
 
 @connect()
@@ -126,44 +130,95 @@ class ComponentDialog extends React.Component<Props, State> {
       siblingComponents: [],
       detectedServices: [],
       envSecrets: [],
+      devEnvName: '',
       selectedSecretName: '',
       visibleServiceExtensions: false,
       visibleEnvRefEditor: false,
+      visibleSecretKeyRefDialog: false,
     };
     this.uiSchemaRef = React.createRef();
   }
 
+  mergeSecretsForUISchema = (liveSecrets: EnvSecretItem[], siblings: EnvRefComponentInput[]): EnvSecretItem[] => {
+    const byName = new Map<string, Set<string>>();
+    for (const s of liveSecrets) {
+      if (!s || !s.name) {
+        continue;
+      }
+      byName.set(s.name, new Set(s.keys || []));
+    }
+    const currentProps = this.field.getValue('properties') || this.state.editComponent?.properties;
+    const scanTargets: any[] = [...siblings];
+    if (currentProps) {
+      scanTargets.push({ name: this.props.componentName || 'current', properties: currentProps });
+    }
+    for (const ref of extractSecretRefs(scanTargets)) {
+      const existing = byName.get(ref.secretName) || new Set<string>();
+      for (const k of ref.keys) {
+        existing.add(k);
+      }
+      byName.set(ref.secretName, existing);
+    }
+    return Array.from(byName.entries()).map(([name, keys]) => ({
+      name,
+      keys: Array.from(keys).sort(),
+    }));
+  };
+
+  syncSecretsToUISchemaStore = (liveSecrets: EnvSecretItem[], siblings: EnvRefComponentInput[], devEnv: string) => {
+    const { dispatch } = this.props;
+    if (!dispatch) {
+      return;
+    }
+    dispatch({ type: 'uischema/setEnvName', payload: devEnv });
+    dispatch({
+      type: 'uischema/setEnvSecrets',
+      payload: this.mergeSecretsForUISchema(liveSecrets, siblings),
+    });
+  };
+
   loadAutofillSources = async () => {
     const { appName, components, componentName, envbinding } = this.props;
+    const devEnv = (envbinding || []).find((e) => e.name.startsWith('dev-'))?.name || envbinding?.[0]?.name || '';
+    this.setState({ devEnvName: devEnv });
+    this.syncSecretsToUISchemaStore(this.state.envSecrets, this.state.siblingComponents, devEnv);
+
     if (appName && Array.isArray(components) && components.length > 0) {
       const siblings = components.filter((c) => c.name !== componentName);
       Promise.all(siblings.map((c) => getApplicationComponent(appName, c.name).catch(() => undefined))).then(
         (details) => {
-          const valid: EnvRefComponentInput[] = details
-            .filter(Boolean)
-            .map((d: any) => ({
-              name: d.name,
-              alias: d.alias,
-              description: d.description,
-              properties: d.properties,
-            }));
-          this.setState({
-            siblingComponents: valid,
-            detectedServices: detectDatabaseServices(valid),
-          });
+          const valid: EnvRefComponentInput[] = details.filter(Boolean).map((d: any) => ({
+            name: d.name,
+            alias: d.alias,
+            description: d.description,
+            properties: d.properties,
+          }));
+          this.setState(
+            {
+              siblingComponents: valid,
+              detectedServices: detectDatabaseServices(valid),
+            },
+            () => {
+              this.syncSecretsToUISchemaStore(this.state.envSecrets, valid, devEnv);
+            }
+          );
         }
       );
     }
-    const devEnv = (envbinding || []).find((e) => e.name.startsWith('dev-'))?.name || envbinding?.[0]?.name;
     if (devEnv) {
       listEnvSecrets(devEnv)
         .then((res) => {
           if (res && Array.isArray(res.secrets)) {
             const nonEmpty = res.secrets.filter((s) => s.keys && s.keys.length > 0);
-            this.setState({
-              envSecrets: nonEmpty,
-              selectedSecretName: nonEmpty[0]?.name || '',
-            });
+            this.setState(
+              {
+                envSecrets: nonEmpty,
+                selectedSecretName: nonEmpty[0]?.name || '',
+              },
+              () => {
+                this.syncSecretsToUISchemaStore(nonEmpty, this.state.siblingComponents, devEnv);
+              }
+            );
           }
         })
         .catch(() => {});
@@ -171,7 +226,11 @@ class ComponentDialog extends React.Component<Props, State> {
   };
 
   getEnvRefCatalog = (): EnvRefCatalog => {
-    return buildEnvRefCatalog(this.state.siblingComponents, this.state.envSecrets, this.props.appName);
+    return buildEnvRefCatalog(
+      this.state.siblingComponents,
+      this.mergeSecretsForUISchema(this.state.envSecrets, this.state.siblingComponents),
+      this.props.appName
+    );
   };
 
   applyAutoFillEnvVars = (additions: EnvVarEntry[], sourceLabel: string) => {
@@ -186,6 +245,35 @@ class ComponentDialog extends React.Component<Props, State> {
     this.field.setValue('properties', baseProps);
     this.setState((prev) => ({ propertiesVersion: prev.propertiesVersion + 1 }));
     Message.success(`${i18n.t('Auto-filled environment variables').toString()}: ${sourceLabel} (+${addedCount})`);
+  };
+
+  handleApplySecretKeyRefs = (result: { env: EnvVarEntry[]; overwrite: boolean; secretName: string }) => {
+    const current = this.field.getValue('properties');
+    const baseProps: Record<string, any> = current && typeof current === 'object' ? _.cloneDeep(current) : {};
+    const { merged, addedCount, updatedCount } = mergeResolvedEnvVars(baseProps.env, result.env, result.overwrite);
+    baseProps.env = merged;
+    this.field.setValue('properties', baseProps);
+    this.setState(
+      (prev) => ({
+        visibleSecretKeyRefDialog: false,
+        propertiesVersion: prev.propertiesVersion + 1,
+      }),
+      () => {
+        this.syncSecretsToUISchemaStore(this.state.envSecrets, this.state.siblingComponents, this.state.devEnvName);
+      }
+    );
+    const parts: string[] = [];
+    if (addedCount > 0) {
+      parts.push(`+${addedCount}`);
+    }
+    if (updatedCount > 0) {
+      parts.push(`↻${updatedCount}`);
+    }
+    Message.success(
+      `${i18n.t('Added secretKeyRef environment variables').toString()}: ${result.secretName}${
+        parts.length > 0 ? ` (${parts.join(', ')})` : ''
+      }`
+    );
   };
 
   handleApplyEnvRefEditor = (result: {
@@ -221,13 +309,13 @@ class ComponentDialog extends React.Component<Props, State> {
       parts.push(`↻${updatedCount}`);
     }
     Message.success(
-      `${i18n.t('Applied resolved environment variables').toString()}${parts.length > 0 ? ` (${parts.join(', ')})` : ''}`
+      `${i18n.t('Applied resolved environment variables').toString()}${
+        parts.length > 0 ? ` (${parts.join(', ')})` : ''
+      }`
     );
   };
 
-  resolvePropertiesEnvRefs = (
-    rawProperties: any
-  ): { ok: boolean; properties: any; resolvedCount: number } => {
+  resolvePropertiesEnvRefs = (rawProperties: any): { ok: boolean; properties: any; resolvedCount: number } => {
     if (!rawProperties || typeof rawProperties !== 'object' || !Array.isArray(rawProperties.env)) {
       return { ok: true, properties: rawProperties, resolvedCount: 0 };
     }
@@ -261,9 +349,7 @@ class ComponentDialog extends React.Component<Props, State> {
     if (outcome.resolvedCount > 0) {
       this.field.setValue('properties', outcome.properties);
       this.setState((prev) => ({ propertiesVersion: prev.propertiesVersion + 1 }));
-      Message.success(
-        `${i18n.t('Resolved reference variables').toString()} (${outcome.resolvedCount})`
-      );
+      Message.success(`${i18n.t('Resolved reference variables').toString()} (${outcome.resolvedCount})`);
     }
   };
 
@@ -875,7 +961,9 @@ class ComponentDialog extends React.Component<Props, State> {
                                 size="small"
                                 type="secondary"
                                 onClick={() => {
-                                  const sec = this.state.envSecrets.find((s) => s.name === this.state.selectedSecretName);
+                                  const sec = this.state.envSecrets.find(
+                                    (s) => s.name === this.state.selectedSecretName
+                                  );
                                   if (!sec) {
                                     return;
                                   }
@@ -891,6 +979,14 @@ class ComponentDialog extends React.Component<Props, State> {
                               </Button>
                             </span>
                           )}
+                          <Button
+                            size="small"
+                            type="secondary"
+                            onClick={() => this.setState({ visibleSecretKeyRefDialog: true })}
+                          >
+                            <AiOutlineKey style={{ marginRight: 4 }} />
+                            <Translation>Add secretKeyRef</Translation>
+                          </Button>
                           <Button
                             size="small"
                             type="primary"
@@ -917,7 +1013,10 @@ class ComponentDialog extends React.Component<Props, State> {
                       context={{ project: this.props.project, appName: this.props.appName }}
                       {...init('properties', {
                         rules: [
-                          propertiesRule(() => this.uiSchemaRef.current, i18n.t('Please check the component properties')),
+                          propertiesRule(
+                            () => this.uiSchemaRef.current,
+                            i18n.t('Please check the component properties')
+                          ),
                         ],
                       })}
                       enableCodeEdit={propertiesMode === 'code'}
@@ -939,6 +1038,34 @@ class ComponentDialog extends React.Component<Props, State> {
             </Card>
           </AwaitingType>
         </Form>
+        <SecretKeyRefDialog
+          visible={this.state.visibleSecretKeyRefDialog}
+          appName={this.props.appName}
+          devEnvName={this.state.devEnvName}
+          envSecrets={this.mergeSecretsForUISchema(this.state.envSecrets, this.state.siblingComponents)}
+          onClose={() => this.setState({ visibleSecretKeyRefDialog: false })}
+          onSecretSaved={() => {
+            if (this.state.devEnvName) {
+              listEnvSecrets(this.state.devEnvName)
+                .then((res) => {
+                  if (res && Array.isArray(res.secrets)) {
+                    const nonEmpty = res.secrets.filter((s) => s.keys && s.keys.length > 0);
+                    this.setState(
+                      {
+                        envSecrets: nonEmpty,
+                        selectedSecretName: nonEmpty[0]?.name || this.state.selectedSecretName,
+                      },
+                      () => {
+                        this.syncSecretsToUISchemaStore(nonEmpty, this.state.siblingComponents, this.state.devEnvName);
+                      }
+                    );
+                  }
+                })
+                .catch(() => {});
+            }
+          }}
+          onApply={this.handleApplySecretKeyRefs}
+        />
         <EnvRefEditorDialog
           visible={this.state.visibleEnvRefEditor}
           catalog={this.getEnvRefCatalog()}

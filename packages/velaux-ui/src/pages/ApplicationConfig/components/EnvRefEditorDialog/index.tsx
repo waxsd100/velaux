@@ -24,12 +24,11 @@ type Props = {
 };
 
 const PLACEHOLDER_ENV = [
-  '# Railway-style ${{Service.VAR}} and ${{Secret.name.KEY}} references:',
+  '# Railway-style ${{Service.VAR}}, ${{Secret.name.KEY}}, or secret:name[/KEY]:',
   'REDIS_HOST="${{Redis.REDIS_HOST}}"',
-  'REDIS_PORT="${{Redis.REDIS_PORT}}"',
   'REDIS_PASSWORD="${{Redis.REDIS_PASSWORD}}"',
-  'PGPASSWORD="${{Postgres.POSTGRES_PASSWORD}}"',
-  'BOT_TOKEN="${{Secret.app-secret.BOT_TOKEN}}"',
+  'PGPASSWORD=secret:app-db-secret/POSTGRES_PASSWORD',
+  'BOT_TOKEN=secret:app-secret',
 ].join('\n');
 
 const EnvRefEditorDialog: React.FC<Props> = ({ visible, catalog, onClose, onApply }) => {
@@ -49,10 +48,7 @@ const EnvRefEditorDialog: React.FC<Props> = ({ visible, catalog, onClose, onAppl
 
   const resolved = useMemo(() => resolveDotEnvWithRefs(dotEnvText, catalog), [dotEnvText, catalog]);
 
-  const hasUrlWarning = useMemo(
-    () => resolved.items.some((item) => item.hasUrlCredentialWarning),
-    [resolved.items]
-  );
+  const hasUrlWarning = useMemo(() => resolved.items.some((item) => item.hasUrlCredentialWarning), [resolved.items]);
 
   const insertVariableChip = (variable: EnvRefVariable) => {
     const textarea = textareaHostRef.current?.querySelector('textarea') as HTMLTextAreaElement | null;
@@ -124,7 +120,9 @@ const EnvRefEditorDialog: React.FC<Props> = ({ visible, catalog, onClose, onAppl
       <div className="env-ref-body">
         <div className="env-ref-intro">
           <Translation>
-            {'Write Railway-style references like REDIS_PASSWORD="${{Redis.REDIS_PASSWORD}}" to bind connected services and Secrets safely as Kubernetes secretKeyRef without exposing plaintext values.'}
+            {
+              'Write Railway-style references like REDIS_PASSWORD="${{Redis.REDIS_PASSWORD}}" to bind connected services and Secrets safely as Kubernetes secretKeyRef without exposing plaintext values.'
+            }
           </Translation>
         </div>
 
@@ -151,10 +149,7 @@ const EnvRefEditorDialog: React.FC<Props> = ({ visible, catalog, onClose, onAppl
                 <div key={group.id} className="env-ref-group">
                   <div className="env-ref-group-head">
                     <div className="env-ref-group-title-wrap">
-                      <span
-                        className="env-ref-group-monogram"
-                        style={{ backgroundColor: group.accentColor }}
-                      >
+                      <span className="env-ref-group-monogram" style={{ backgroundColor: group.accentColor }}>
                         {group.monogram}
                       </span>
                       <span className="env-ref-group-title">{group.title}</span>
@@ -266,7 +261,8 @@ const EnvRefEditorDialog: React.FC<Props> = ({ visible, catalog, onClose, onAppl
                 <AiOutlineInfoCircle />
                 <span>
                   <Translation>
-                    Secret references inside a URL use Kubernetes $(VAR) expansion from a preceding secretKeyRef. For production promotion via vela-promote, separate HOST / USER / PASSWORD variables are recommended.
+                    Secret references inside a URL use Kubernetes $(VAR) expansion from a preceding secretKeyRef. For
+                    production promotion via vela-promote, separate HOST / USER / PASSWORD variables are recommended.
                   </Translation>
                 </span>
               </div>

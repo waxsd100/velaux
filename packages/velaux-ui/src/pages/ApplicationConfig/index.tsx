@@ -51,7 +51,9 @@ import EditAppDialog from '../ApplicationList/components/EditAppDialog';
 
 import ComponentDialog from './components/ComponentDialog';
 import ComponentList from './components/ComponentList';
+import PromoteReadinessDialog from './components/PromoteReadinessDialog';
 import QuickAddServiceDialog from './components/QuickAddServiceDialog';
+import QuickGatewayDialog from './components/QuickGatewayDialog';
 import ServiceExtensionsDialog from './components/ServiceExtensionsDialog';
 import { dependencyItems } from '../../utils/dependencies';
 import PolicyDialog from './components/PolicyDialog';
@@ -61,6 +63,7 @@ import SourceList from './components/SourceList';
 import TraitDialog from './components/TraitDialog';
 import TriggerDialog from './components/TriggerDialog';
 import TriggerList from './components/TriggerList';
+import { AiOutlineRocket } from 'react-icons/ai';
 
 const { Row, Col } = Grid;
 
@@ -102,7 +105,9 @@ type State = {
   editItem?: ApplicationBase;
   visibleComponent: boolean;
   visibleQuickService: boolean;
+  visiblePromoteHelper: boolean;
   extComponentName?: string;
+  gatewayComponentName?: string;
   temporaryTraitList: Trait[];
   isEditComponent: boolean;
   componentDefinitions: [];
@@ -133,6 +138,7 @@ class ApplicationConfig extends Component<Props, State> {
       showEditApplication: false,
       visibleComponent: false,
       visibleQuickService: false,
+      visiblePromoteHelper: false,
       temporaryTraitList: [],
       isEditComponent: false,
       componentDefinitions: [],
@@ -625,6 +631,12 @@ class ApplicationConfig extends Component<Props, State> {
                 </span>
                 <div className="app-overview-actions">
                   {!applicationDetail?.readOnly && (
+                    <Button onClick={() => this.setState({ visiblePromoteHelper: true })}>
+                      <AiOutlineRocket style={{ marginRight: 4 }} />
+                      <Translation>Promote & Dev Helper</Translation>
+                    </Button>
+                  )}
+                  {!applicationDetail?.readOnly && (
                     <Permission
                       request={{ resource: `project:${projectName}/application/:${appName}`, action: 'update' }}
                       project={projectName}
@@ -780,6 +792,15 @@ class ApplicationConfig extends Component<Props, State> {
                     actions={
                       !applicationDetail?.readOnly
                         ? [
+                            <Button
+                              key={'promote-helper'}
+                              type="secondary"
+                              style={{ marginRight: 8 }}
+                              onClick={() => this.setState({ visiblePromoteHelper: true })}
+                            >
+                              <AiOutlineRocket style={{ marginRight: 4 }} />
+                              <Translation>Promote & Dev Helper</Translation>
+                            </Button>,
                             <Permission
                               key={'quick-service'}
                               request={{
@@ -825,6 +846,7 @@ class ApplicationConfig extends Component<Props, State> {
                 onAddTrait={(name: string) => this.onAddTrait(name, true)}
                 changeTraitStats={this.changeTraitStats}
                 onEditServiceExtensions={(name: string) => this.setState({ extComponentName: name })}
+                onQuickGateway={(name: string) => this.setState({ gatewayComponentName: name })}
               />
             </Col>
           )}
@@ -999,6 +1021,23 @@ class ApplicationConfig extends Component<Props, State> {
             this.setState({ extComponentName: undefined });
             this.onLoadApplicationComponents();
           }}
+        />
+        <QuickGatewayDialog
+          visible={Boolean(this.state.gatewayComponentName)}
+          appName={appName}
+          componentName={this.state.gatewayComponentName || ''}
+          onClose={() => this.setState({ gatewayComponentName: undefined })}
+          onOK={() => {
+            this.setState({ gatewayComponentName: undefined });
+            this.onLoadApplicationComponents();
+          }}
+        />
+        <PromoteReadinessDialog
+          visible={this.state.visiblePromoteHelper}
+          appName={appName}
+          components={components || []}
+          envbinding={envbinding || []}
+          onClose={() => this.setState({ visiblePromoteHelper: false })}
         />
         <If condition={visibleSource}>
           <SourceDialog

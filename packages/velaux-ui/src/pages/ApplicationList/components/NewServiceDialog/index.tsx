@@ -3,14 +3,16 @@ import React, { useEffect, useState } from 'react';
 
 import type { Env, UserProject } from '@velaux/data';
 import { createApplication } from '../../../../api/application';
-import { getEnvs } from '../../../../api/env';
+import { createEnv, getEnvs } from '../../../../api/env';
+import { createTarget, getTarget } from '../../../../api/target';
 import { Translation } from '../../../../components/Translation';
 import KV from '../../../../extends/KV';
 import i18n from '../../../../i18n';
-import { useCapabilities } from '../../../../utils/useCapabilities';
 import { checkName } from '../../../../utils/common';
+import { validatePlatformAppName } from '../../../../utils/platformHelpers';
+import { useCapabilities } from '../../../../utils/useCapabilities';
 import type { NewServiceValues } from './request';
-import { defaultEnvs, newServiceRequest } from './request';
+import { newServiceRequest } from './request';
 import './index.less';
 
 type Props = {
@@ -39,8 +41,17 @@ export const NewServiceDialog = (props: Props) => {
     },
   });
   const [envs, setEnvs] = useState<Env[]>([]);
+  const [autoCreateDevEnv, setAutoCreateDevEnv] = useState<boolean>(true);
   const [saving, setSaving] = useState(false);
+
   const project = field.getValue('project') as string;
+  const rawAppName = ((field.getValue('name') as string) || '').trim();
+  const nameProblem = validatePlatformAppName(rawAppName);
+  const isValidAppSlug = Boolean(rawAppName) && checkName.test(rawAppName) && !nameProblem;
+  const candidateDevEnv = isValidAppSlug ? `dev-${rawAppName}` : '';
+  const matchingExistingDevEnv = candidateDevEnv ? envs.find((e) => e.name === candidateDevEnv) : undefined;
+  const chosenEnvs = (field.getValue('envs') as string[]) || [];
+
   useEffect(() => {
     if (!project) {
       setEnvs([]);
@@ -49,32 +60,85 @@ export const NewServiceDialog = (props: Props) => {
     getEnvs({ project }).then((res: any) => {
       const loaded: Env[] = res?.envs || [];
       setEnvs(loaded);
-      field.setValue(
-        'envs',
-        defaultEnvs(
-          loaded.map((e) => e.name),
-          (field.getValue('envs') as string[]) || []
-        )
-      );
     });
-  }, [project, field]);
+  }, [project]);
+
+  // If `dev-<app>` already exists when typing `name` and no env is manually picked, pre-select it.
+  useEffect(() => {
+    if (matchingExistingDevEnv && chosenEnvs.length === 0) {
+      field.setValue('envs', [matchingExistingDevEnv.name]);
+    }
+  }, [matchingExistingDevEnv]);
+
+  const ensureDedicatedDevEnv = async (appName: string, alias?: string, targetProject?: string): Promise<string> => {
+    const devName = `dev-${appName}`;
+    const proj = targetProject || 'develop';
+    const displayAlias = `${alias || appName} Dev`;
+
+    // 1. Reuse existing Delivery Target `dev-<app>` if present, otherwise create it (+ Dev Namespace).
+    const existingTargetsRes: any = await getTarget({ project: proj }).catch(() => undefined);
+    const existingTargets: any[] = existingTargetsRes?.targets || [];
+    const hasTarget = existingTargets.some((t) => t && t.name === devName);
+    if (!hasTarget) {
+      await createTarget({
+        name: devName,
+        alias: displayAlias,
+        description: `Dedicated Dev target for ${appName}`,
+        project: proj,
+        cluster: {
+          clusterName: 'local',
+          namespace: devName,
+        },
+      } as any);
+    }
+
+    // 2. Reuse existing Environment `dev-<app>` if present, otherwise create it.
+    const hasEnv = envs.some((e) => e.name === devName);
+    if (!hasEnv) {
+      await createEnv({
+        name: devName,
+        alias: displayAlias,
+        description: `Dedicated Dev environment for ${appName}`,
+        project: proj,
+        namespace: devName,
+        targets: [devName],
+      });
+    }
+
+    return devName;
+  };
+
   const submit = () => {
-    field.validate((errors: any, values: any) => {
+    field.validate(async (errors: any, values: any) => {
       if (errors) {
         return;
       }
       setSaving(true);
-      createApplication(newServiceRequest(values as NewServiceValues))
-        .then((res: any) => {
-          if (res) {
-            Message.success(i18n.t('Application created').toString());
-            props.onCreated(values.name);
-          }
-        })
-        .finally(() => setSaving(false));
+      try {
+        const finalValues: NewServiceValues = { ...(values as NewServiceValues) };
+        const selectedEnvs = Array.isArray(finalValues.envs) ? finalValues.envs : [];
+        if (selectedEnvs.length === 0 && autoCreateDevEnv && finalValues.project !== 'production') {
+          const createdEnvName = await ensureDedicatedDevEnv(
+            finalValues.name.trim(),
+            finalValues.alias?.trim(),
+            finalValues.project
+          );
+          finalValues.envs = [createdEnvName];
+        }
+        const res = await createApplication(newServiceRequest(finalValues));
+        if (res) {
+          Message.success(i18n.t('Application created').toString());
+          props.onCreated(finalValues.name);
+        }
+      } finally {
+        setSaving(false);
+      }
     });
   };
+
   const { init } = field;
+  const showAutoEnvBanner = project !== 'production' && chosenEnvs.length === 0;
+
   return (
     <Dialog
       v2
@@ -101,9 +165,16 @@ export const NewServiceDialog = (props: Props) => {
                 rules: [
                   { required: true, message: i18n.t('Give the application a name').toString() },
                   { pattern: checkName, message: i18n.t('Lower case letters, digits and hyphens').toString() },
+                  {
+                    validator: (_rule: any, val: string, cb: (err?: string) => void) => {
+                      const err = validatePlatformAppName(val);
+                      cb(err);
+                    },
+                  },
                 ],
               })}
-              maxLength={32}
+              placeholder="e.g. robopolis"
+              maxLength={49}
             />
           </Form.Item>
           <Form.Item label={<Translation>Alias</Translation>}>
@@ -127,16 +198,46 @@ export const NewServiceDialog = (props: Props) => {
           </Form.Item>
           <Form.Item
             label={<Translation>Environment</Translation>}
-            help={<Translation>Where it deploys; more can be added later</Translation>}
+            help={<Translation>Leave empty to auto-create dedicated dev-&lt;app&gt; environment below</Translation>}
           >
             <Select
               {...init('envs')}
               mode="multiple"
-              dataSource={envs.map((e) => ({ value: e.name, label: e.alias || e.name }))}
-              placeholder={i18n.t('Choose').toString()}
+              hasClear
+              dataSource={envs.map((e) => ({ value: e.name, label: e.alias ? `${e.alias} (${e.name})` : e.name }))}
+              placeholder={
+                candidateDevEnv && autoCreateDevEnv
+                  ? `${candidateDevEnv} (${i18n.t('Auto-create').toString()})`
+                  : i18n.t('Choose').toString()
+              }
             />
           </Form.Item>
         </div>
+
+        {showAutoEnvBanner && (
+          <div className="new-service-auto-env">
+            <div className="new-service-auto-env-main">
+              <Switch size="small" checked={autoCreateDevEnv} onChange={(v) => setAutoCreateDevEnv(Boolean(v))} />
+              <span className="new-service-auto-env-label">
+                <Translation>Auto-create dedicated Dev Target, Environment & Namespace</Translation>
+                {candidateDevEnv && <code>{candidateDevEnv}</code>}
+              </span>
+            </div>
+            {autoCreateDevEnv && isValidAppSlug && (
+              <div className="new-service-auto-env-meta">
+                <span>
+                  Namespace: <code>{candidateDevEnv}</code>
+                </span>
+                <span>
+                  Dev URL: <code>https://{candidateDevEnv}.wax100.io</code>
+                </span>
+                <span>
+                  Prod URL: <code>https://{rawAppName}.wax100.io</code>
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="new-service-section">
           <Translation>Settings</Translation>

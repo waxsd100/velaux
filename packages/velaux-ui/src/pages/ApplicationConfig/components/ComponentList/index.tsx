@@ -6,6 +6,7 @@ import {
   AiOutlineDelete,
   AiOutlineDown,
   AiOutlineEdit,
+  AiOutlineGlobal,
   AiOutlineLink,
   AiOutlineRight,
 } from 'react-icons/ai';
@@ -32,6 +33,7 @@ import i18n from '../../../../i18n';
 import { healthLabels } from '../../../ApplicationList/components/AppStatus/health';
 import { dependencyItems } from '../../../../utils/dependencies';
 import { locale } from '../../../../utils/locale';
+import { extractPublicGatewayUrl } from '../../../../utils/platformHelpers';
 import {
   detectServiceKindForComponent,
   hasConfigurableExtensions,
@@ -54,6 +56,7 @@ type Props = {
   onDeleteTrait: (componentName: string, traitName: string) => void;
   changeTraitStats: (isEditTrait: boolean, traitItem: Trait, componentName: string) => void;
   onEditServiceExtensions?: (componentName: string) => void;
+  onQuickGateway?: (componentName: string) => void;
 };
 
 function typeIcon(com: ApplicationComponentBase) {
@@ -119,6 +122,9 @@ const ComponentList = (props: Props) => {
       {components.map((com) => {
         const health = componentHealth(com.name, statuses);
         const dependsOn = componentDependsOn(com.dependsOn, dependencyItems(com.name, allDependencies));
+        const gatewayInfo = extractPublicGatewayUrl(com.traits);
+        const isWebserviceLike =
+          com.componentType === 'webservice' || com.componentType?.startsWith('webservice@') || Boolean(gatewayInfo);
         const detail = open[com.name];
         const expanded = !!detail;
         return (
@@ -132,6 +138,20 @@ const ComponentList = (props: Props) => {
                 <span>
                   <span className="row-list-title">{com.alias || com.name}</span>
                   <TypeLabel className="row-list-type" type={com.componentType} />
+                  {gatewayInfo && (
+                    <a
+                      href={gatewayInfo.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="component-public-url"
+                      title={gatewayInfo.url}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <AiOutlineGlobal />
+                      <span>{gatewayInfo.domain}</span>
+                      <span className="component-public-url-arrow">↗</span>
+                    </a>
+                  )}
                 </span>
               </span>
               <span className="component-row-health">
@@ -184,6 +204,27 @@ const ComponentList = (props: Props) => {
                     )}
                   </span>
                 ))}
+                {!application?.readOnly &&
+                  props.onQuickGateway &&
+                  isWebserviceLike &&
+                  !detectServiceKindForComponent(com) && (
+                    <Permission
+                      request={{
+                        resource: `project:${projectName}/application:${appName}/component:${com.name}/trait:*`,
+                        action: 'create',
+                      }}
+                      project={projectName}
+                    >
+                      <span
+                        className="component-trait quick-gw"
+                        title={i18n.t('1-Click HTTPS Public URL (gateway)').toString()}
+                        onClick={() => props.onQuickGateway!(com.name)}
+                      >
+                        <AiOutlineGlobal />
+                        <Translation>{gatewayInfo ? 'Public URL' : 'Expose URL'}</Translation>
+                      </span>
+                    </Permission>
+                  )}
                 {!application?.readOnly &&
                   props.onEditServiceExtensions &&
                   (() => {

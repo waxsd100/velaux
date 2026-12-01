@@ -11,6 +11,7 @@ import {
   getExpressionEnv,
   setExpressionOptIn,
 } from '../../../../api/application';
+import { listEnvSecrets } from '../../../../api/env';
 import type { ExpressionContext } from '../../../../components/UISchema';
 import type { ExpressionEnv } from '../../../../extends/ExpressionEditor';
 import { detailTraitDefinition, getTraitDefinitions } from '../../../../api/definitions';
@@ -144,6 +145,26 @@ class TraitDialog extends React.Component<Props, State> {
         type: 'uischema/setProject',
         payload: project,
       });
+      const devEnv =
+        (this.props.envbinding || []).find((e) => e.name.startsWith('dev-'))?.name ||
+        this.props.envbinding?.[0]?.name ||
+        '';
+      dispatch({
+        type: 'uischema/setEnvName',
+        payload: devEnv,
+      });
+      if (devEnv) {
+        listEnvSecrets(devEnv)
+          .then((res) => {
+            if (res && Array.isArray(res.secrets)) {
+              dispatch({
+                type: 'uischema/setEnvSecrets',
+                payload: res.secrets.filter((s) => s.keys && s.keys.length > 0),
+              });
+            }
+          })
+          .catch(() => {});
+      }
     });
   }
 

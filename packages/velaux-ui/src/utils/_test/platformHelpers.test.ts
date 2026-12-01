@@ -1,0 +1,106 @@
+import { expect } from 'chai';
+
+import {
+  auditApplicationPromoteReadiness,
+  buildPromoteCommands,
+  defaultDevDomainForApp,
+  detectComponentPrimaryPort,
+  detectPlaintextSecretEnvVars,
+  extractPublicGatewayUrl,
+  validateDevGatewayDomain,
+  validatePlatformAppName,
+} from '../platformHelpers';
+
+describe('platformHelpers', () => {
+  it('validates platform app names against reserved names and dev-/prod- prefixes', () => {
+    expect(validatePlatformAppName('robopolis')).to.equal(undefined);
+    expect(validatePlatformAppName('dev-robopolis')).to.contain('robopolis');
+    expect(validatePlatformAppName('prod-robopolis')).to.contain('robopolis');
+    expect(validatePlatformAppName('dashboard')).to.contain('予約名');
+    expect(validatePlatformAppName('velaux')).to.contain('予約名');
+  });
+
+  it('validates single-level dev-<app>.wax100.io gateway domains and extracts URLs', () => {
+    expect(defaultDevDomainForApp('RoboPolis')).to.equal('dev-robopolis.wax100.io');
+    expect(validateDevGatewayDomain('dev-robopolis.wax100.io')).to.equal(undefined);
+    expect(validateDevGatewayDomain('robopolis.wax100.io')).to.not.equal(undefined);
+    expect(validateDevGatewayDomain('api.dev-robopolis.wax100.io')).to.not.equal(undefined);
+
+    const gw = extractPublicGatewayUrl([
+      {
+        type: 'gateway',
+        properties: { domain: 'dev-robopolis.wax100.io', http: { '/': 3000 } },
+      },
+    ]);
+    expect(gw).to.deep.equal({
+      traitType: 'gateway',
+      domain: 'dev-robopolis.wax100.io',
+      url: 'https://dev-robopolis.wax100.io',
+      path: '/',
+      port: 3000,
+    });
+    expect(detectComponentPrimaryPort({ ports: [{ port: 3000, expose: true }] })).to.equal(3000);
+  });
+
+  it('detects plaintext secrets while ignoring secretKeyRef, $(VAR), and ${{...}} references', () => {
+    const findings = detectPlaintextSecretEnvVars(
+      [
+        { name: 'NODE_ENV', value: 'production' },
+        { name: 'BOT_TOKEN', value: 'xoxb-real-token' },
+        { name: 'DATABASE_URL', value: 'postgresql://app:supersecret@db:5432/app' },
+        { name: 'SAFE_URL', value: 'postgresql://app:$(PGPASSWORD)@db:5432/app' },
+        { name: 'SAFE_REF', value: '${{Secret.bot-secret.BOT_TOKEN}}' },
+        { name: 'SAFE_KEYREF', valueFrom: { secretKeyRef: { name: 'bot-secret', key: 'BOT_TOKEN' } } },
+        { name: 'TOKEN_TTL', value: '3600' },
+      ],
+      'bot'
+    );
+    expect(findings.map((f) => f.name)).to.deep.equal(['BOT_TOKEN', 'DATABASE_URL']);
+  });
+
+  it('audits vela-promote readiness and generates port-forward, Secret Manager, and promote commands', () => {
+    const report = auditApplicationPromoteReadiness({
+      appName: 'robopolis',
+      devEnvName: 'dev-robopolis',
+      components: [
+        {
+          name: 'robopolis-web',
+          componentType: 'webservice',
+          properties: {
+            image: 'nginx:alpine',
+            ports: [{ port: 8080, expose: true }],
+            env: [
+              {
+                name: 'DISCORD_TOKEN',
+                valueFrom: { secretKeyRef: { name: 'robopolis-secret', key: 'DISCORD_TOKEN' } },
+              },
+            ],
+          },
+          traits: [{ type: 'gateway', properties: { domain: 'dev-robopolis.wax100.io', http: { '/': 8080 } } }],
+        },
+        {
+          name: 'robopolis-db',
+          componentType: 'statefulset',
+          properties: {
+            image: 'postgres:18',
+            ports: [{ port: 5432, expose: true }],
+            volumeMounts: { pvc: [{ name: 'data', mountPath: '/var/lib/postgresql' }] },
+          },
+        },
+      ],
+      envSecrets: [{ name: 'robopolis-secret', keys: ['DISCORD_TOKEN'] }],
+    });
+
+    expect(report.hasBlockingError).to.equal(false);
+    expect(report.portForwardCommands).to.have.lengthOf(2);
+    expect(report.portForwardCommands[0].command).to.equal(
+      'bash hack/dev-port-forward.sh dev-robopolis robopolis-web 8080'
+    );
+    expect(report.secretManagerCommands[0].gsmName).to.equal('prod-robopolis_robopolis-secret-DISCORD_TOKEN');
+
+    const cmd = buildPromoteCommands('dev-robopolis', { publicInProd: true, singleReplica: true });
+    expect(cmd).to.contain('wax100.io/promote=true');
+    expect(cmd).to.contain('wax100.io/public=true');
+    expect(cmd).to.contain('wax100.io/single-replica=true');
+  });
+});

@@ -6,6 +6,8 @@ export default {
     appNamespace: '',
     appName: '',
     project: '',
+    envName: '',
+    envSecrets: [],
     repo: { secretName: '', url: '' },
   },
   reducers: {
@@ -33,6 +35,18 @@ export default {
         project: payload,
       };
     },
+    updateEnvName(state, { type, payload }) {
+      return {
+        ...state,
+        envName: payload || '',
+      };
+    },
+    updateEnvSecrets(state, { type, payload }) {
+      return {
+        ...state,
+        envSecrets: Array.isArray(payload) ? payload : [],
+      };
+    },
   },
   effects: {
     *setAppName(action, { call, put }) {
@@ -54,6 +68,12 @@ export default {
       if (action.payload) {
         yield put({ type: 'updateHelmRepo', payload: action.payload || '' });
       }
+    },
+    *setEnvName(action, { call, put }) {
+      yield put({ type: 'updateEnvName', payload: action.payload || '' });
+    },
+    *setEnvSecrets(action, { call, put }) {
+      yield put({ type: 'updateEnvSecrets', payload: Array.isArray(action.payload) ? action.payload : [] });
     },
   },
 };

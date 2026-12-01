@@ -154,7 +154,11 @@ function normalizeEnvEntry(raw: any): EnvVarEntry | undefined {
   return undefined;
 }
 
-function describeEnvEntry(entry: EnvVarEntry): { isSecret: boolean; secretRef?: { name: string; key: string }; preview: string } {
+function describeEnvEntry(entry: EnvVarEntry): {
+  isSecret: boolean;
+  secretRef?: { name: string; key: string };
+  preview: string;
+} {
   const sec = entry.valueFrom?.secretKeyRef;
   if (sec?.name && sec?.key) {
     return {
@@ -234,8 +238,7 @@ export function buildEnvRefCatalog(
     const catalogItem = kind ? SERVICE_CATALOG.find((c) => c.kind === kind) : undefined;
     const isDuplicateKind = Boolean(kind && (kindCounts.get(kind) || 0) > 1);
     const shortSuffix = extractShortSuffix(comp.name, appName);
-    const canonicalRef =
-      kind && !isDuplicateKind ? SERVICE_CANONICAL_NAME[kind] : shortSuffix || comp.name;
+    const canonicalRef = kind && !isDuplicateKind ? SERVICE_CANONICAL_NAME[kind] : shortSuffix || comp.name;
 
     const varMap = new Map<string, EnvRefVariable>();
     const orderedVars: EnvRefVariable[] = [];
@@ -310,7 +313,7 @@ export function buildEnvRefCatalog(
       subtitle: comp.name,
       canonicalRef,
       accentColor: catalogItem?.accentColor || '#475569',
-      monogram: catalogItem?.monogram || (shortSuffix.slice(0, 2).toUpperCase() || 'SV'),
+      monogram: catalogItem?.monogram || shortSuffix.slice(0, 2).toUpperCase() || 'SV',
       componentName: comp.name,
       variables: orderedVars,
     });
@@ -373,12 +376,37 @@ export function buildEnvRefCatalog(
   return { groups, lookup, secretLookup };
 }
 
+const K8S_SECRET_NAME_RE = /^[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?$/;
+const K8S_SECRET_KEY_RE = /^[A-Za-z0-9._-]+$/;
+const SECRET_SHORTHAND_RE =
+  /^\s*(?:secret|secretKeyRef):([a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)(?:\/([A-Za-z0-9._-]+))?\s*$/;
+
+function buildAdHocSecretVariable(secName: string, keyName: string): EnvRefVariable {
+  return {
+    key: keyName,
+    token: `\${{Secret.${secName}.${keyName}}}`,
+    sourceLabel: `Secret (${secName})`,
+    entry: {
+      name: keyName,
+      valueFrom: {
+        secretKeyRef: {
+          name: secName,
+          key: keyName,
+        },
+      },
+    },
+    isSecret: true,
+    secretRef: { name: secName, key: keyName },
+    preview: `secretKeyRef: ${secName}/${keyName}`,
+  };
+}
+
 export function hasEnvReferenceSyntax(value: any): boolean {
   if (typeof value !== 'string') {
     return false;
   }
   ENV_REF_RE.lastIndex = 0;
-  return ENV_REF_RE.test(value);
+  return ENV_REF_RE.test(value) || SECRET_SHORTHAND_RE.test(value);
 }
 
 export function countEnvReferencesInList(envList: any): number {
@@ -396,26 +424,46 @@ export function countEnvReferencesInList(envList: any): number {
 
 function lookupRefVariable(
   expr: string,
-  catalog: EnvRefCatalog
+  catalog: EnvRefCatalog,
+  defaultKeyHint?: string
 ): { variable?: EnvRefVariable; reason?: string } {
   const trimmed = (expr || '').trim();
   if (!trimmed) {
     return { reason: 'Empty reference' };
   }
 
-  // Form 1: Secret.<secretName>.<KEY> or Secrets.<secretName>.<KEY>
+  // Form 1a: Secret.<secretName>.<KEY> or Secrets.<secretName>.<KEY>
   const secretPrefix = /^(?:secrets?)\.([^.\s]+)\.([^.\s]+)$/i.exec(trimmed);
   if (secretPrefix) {
     const [, secName, keyName] = secretPrefix;
     const secMap = catalog.secretLookup.get(sanitizeRefNamespace(secName));
-    if (!secMap) {
-      return { reason: `Secret "${secName}" not found` };
+    const found = secMap?.get(keyName.toLowerCase());
+    if (found) {
+      return { variable: found };
     }
-    const found = secMap.get(keyName.toLowerCase());
-    if (!found) {
-      return { reason: `Key "${keyName}" not found in Secret "${secName}"` };
+    if (!K8S_SECRET_NAME_RE.test(secName)) {
+      return { reason: `Invalid Secret name "${secName}" (use lowercase letters, numbers, and hyphens)` };
     }
-    return { variable: found };
+    if (!K8S_SECRET_KEY_RE.test(keyName)) {
+      return { reason: `Invalid Secret key "${keyName}"` };
+    }
+    return { variable: buildAdHocSecretVariable(secName, keyName) };
+  }
+
+  // Form 1b: Secret.<secretName> (uses env var's own name as the Secret key)
+  const secretShortPrefix = /^(?:secrets?)\.([^.\s]+)$/i.exec(trimmed);
+  if (secretShortPrefix) {
+    const [, secName] = secretShortPrefix;
+    if (!K8S_SECRET_NAME_RE.test(secName)) {
+      return { reason: `Invalid Secret name "${secName}" (use lowercase letters, numbers, and hyphens)` };
+    }
+    const inferredKey = (defaultKeyHint || '').trim();
+    if (!inferredKey || !K8S_SECRET_KEY_RE.test(inferredKey)) {
+      return { reason: `Specify key as \${{Secret.${secName}.KEY}}` };
+    }
+    const secMap = catalog.secretLookup.get(sanitizeRefNamespace(secName));
+    const found = secMap?.get(inferredKey.toLowerCase());
+    return { variable: found || buildAdHocSecretVariable(secName, inferredKey) };
   }
 
   // Form 2: <ServiceOrComponentOrSecret>.<VAR>
@@ -451,15 +499,13 @@ function sanitizeEnvVarName(raw: string): string {
   return cleaned || 'REF_VALUE';
 }
 
-// resolveEnvList resolves Railway-style `${{Service.VAR}}` references in a KubeVela env list:
+// resolveEnvList resolves Railway-style `${{Service.VAR}}` references and `secret:name[/key]`
+// shorthand in a KubeVela env list:
 // - Single exact references become native `valueFrom.secretKeyRef` (for secrets) or plain `value`.
 // - Compound interpolated strings (e.g. `redis://default:${{Redis.REDIS_PASSWORD}}@${{Redis.REDIS_HOST}}:6379`)
 //   substitute plain values inline and hoist any secret ref to a preceding `secretKeyRef` env var
 //   referenced via Kubernetes-native `$(VAR)` expansion so zero plaintext secrets ever exist.
-export function resolveEnvList(
-  envList: any[] | undefined,
-  catalog: EnvRefCatalog
-): ResolveEnvListResult {
+export function resolveEnvList(envList: any[] | undefined, catalog: EnvRefCatalog): ResolveEnvListResult {
   const input = Array.isArray(envList) ? envList : [];
   const out: EnvVarEntry[] = [];
   const items: ResolvedEnvItemMeta[] = [];
@@ -516,12 +562,58 @@ export function resolveEnvList(
     }
 
     const rawValue = rawItem.value;
+
+    // Case 0: Concise `secret:<secretName>[/<key>]` or `secretKeyRef:<secretName>[/<key>]` shorthand
+    const shorthandMatch = SECRET_SHORTHAND_RE.exec(rawValue);
+    if (shorthandMatch) {
+      const secName = shorthandMatch[1];
+      const keyName = shorthandMatch[2] || envName;
+      if (!K8S_SECRET_KEY_RE.test(keyName)) {
+        unresolved.push({ envName, raw: rawValue.trim(), reason: `Invalid Secret key "${keyName}"` });
+        const kept: EnvVarEntry = { name: envName, value: rawValue };
+        out.push(kept);
+        items.push({
+          name: envName,
+          originalValue: rawValue,
+          entry: kept,
+          resolvedFromRefs: [],
+          hoistedHelpers: [],
+          hasSecretRef: false,
+          hasK8sInterpolation: false,
+          hasUrlCredentialWarning: false,
+        });
+        continue;
+      }
+      resolvedCount++;
+      const resolvedEntry: EnvVarEntry = {
+        name: envName,
+        valueFrom: {
+          secretKeyRef: {
+            name: secName,
+            key: keyName,
+          },
+        },
+      };
+      out.push(resolvedEntry);
+      items.push({
+        name: envName,
+        originalValue: rawValue,
+        entry: resolvedEntry,
+        resolvedFromRefs: [`\${{Secret.${secName}.${keyName}}}`],
+        hoistedHelpers: [],
+        hasSecretRef: true,
+        hasK8sInterpolation: false,
+        hasUrlCredentialWarning: false,
+      });
+      continue;
+    }
+
     const singleMatch = ENV_REF_SINGLE_RE.exec(rawValue);
 
     // Case 1: Whole value is a single `${{...}}` reference
     if (singleMatch) {
       const expr = singleMatch[1];
-      const { variable, reason } = lookupRefVariable(expr, catalog);
+      const { variable, reason } = lookupRefVariable(expr, catalog, envName);
       if (!variable) {
         unresolved.push({ envName, raw: rawValue.trim(), reason: reason || 'Unresolved reference' });
         const kept: EnvVarEntry = { name: envName, value: rawValue };
@@ -645,10 +737,7 @@ export function resolveEnvList(
 }
 
 // resolveDotEnvWithRefs parses Railway-style `.env` text and resolves `${{...}}` references.
-export function resolveDotEnvWithRefs(
-  dotEnvText: string,
-  catalog: EnvRefCatalog
-): ResolveEnvListResult {
+export function resolveDotEnvWithRefs(dotEnvText: string, catalog: EnvRefCatalog): ResolveEnvListResult {
   const parsed = parseDotEnvWithMeta(dotEnvText);
   const rawList = parsed.map((entry) => ({ name: entry.key, value: entry.value }));
   return resolveEnvList(rawList, catalog);

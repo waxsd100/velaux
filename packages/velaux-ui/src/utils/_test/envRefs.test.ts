@@ -197,7 +197,12 @@ describe('envRefs', () => {
 
     expect(hasEnvReferenceSyntax('foo ${{Redis.REDIS_PASSWORD}}')).to.equal(true);
     expect(hasEnvReferenceSyntax('plain')).to.equal(false);
-    expect(countEnvReferencesInList([{ name: 'A', value: '${{Redis.HOST}}' }, { name: 'B', value: '1' }])).to.equal(1);
+    expect(
+      countEnvReferencesInList([
+        { name: 'A', value: '${{Redis.HOST}}' },
+        { name: 'B', value: '1' },
+      ])
+    ).to.equal(1);
   });
 
   it('merges resolved env vars with optional overwrite mode', () => {
@@ -230,5 +235,28 @@ describe('envRefs', () => {
       true
     );
     expect(ordered.merged.map((e) => e.name)).to.deep.equal(['PGPASSWORD', 'DATABASE_URL']);
+  });
+
+  it('supports secret:name[/key] shorthand and ${{Secret.name[.KEY]}} before a Secret is created in Kubernetes', () => {
+    const emptyCatalog = buildEnvRefCatalog([], [], 'myapp');
+    const res = resolveEnvList(
+      [
+        { name: 'BOT_TOKEN', value: 'secret:myapp-secret' },
+        { name: 'PGPASSWORD', value: 'secret:myapp-db-secret/POSTGRES_PASSWORD' },
+        { name: 'API_KEY', value: '${{Secret.future-secret.API_KEY}}' },
+        { name: 'AES_KEY', value: '${{Secret.future-secret}}' },
+        { name: 'INVALID', value: '${{Secret.BAD_UPPER.KEY}}' },
+      ],
+      emptyCatalog
+    );
+
+    expect(res.env.slice(0, 4)).to.deep.equal([
+      { name: 'BOT_TOKEN', valueFrom: { secretKeyRef: { name: 'myapp-secret', key: 'BOT_TOKEN' } } },
+      { name: 'PGPASSWORD', valueFrom: { secretKeyRef: { name: 'myapp-db-secret', key: 'POSTGRES_PASSWORD' } } },
+      { name: 'API_KEY', valueFrom: { secretKeyRef: { name: 'future-secret', key: 'API_KEY' } } },
+      { name: 'AES_KEY', valueFrom: { secretKeyRef: { name: 'future-secret', key: 'AES_KEY' } } },
+    ]);
+    expect(res.unresolved).to.have.lengthOf(1);
+    expect(res.unresolved[0].envName).to.equal('INVALID');
   });
 });

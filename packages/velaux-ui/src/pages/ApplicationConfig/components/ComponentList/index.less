@@ -63,9 +63,50 @@
       border-radius: 999px;
     }
   }
+  &.quick-gw {
+    padding: 2px 9px;
+    color: #0369a1;
+    font-weight: 500;
+    background: #f0f9ff;
+    border-color: #bae6fd;
+    cursor: pointer;
+
+    &:hover {
+      background: #e0f2fe;
+      border-color: #0284c7;
+    }
+  }
   // A trait on an application its addon manages is shown, not opened.
   &.readonly:hover {
     border-color: transparent;
+  }
+}
+
+.component-public-url {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  margin-top: 3px;
+  padding: 1px 7px;
+  color: #0284c7;
+  font-weight: 500;
+  font-size: 11.5px;
+  line-height: 16px;
+  text-decoration: none;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  border-radius: 999px;
+
+  &:hover {
+    color: #0369a1;
+    text-decoration: none;
+    background: #e0f2fe;
+    border-color: #38bdf8;
+  }
+
+  .component-public-url-arrow {
+    font-size: 11px;
+    opacity: 0.85;
   }
 }
 

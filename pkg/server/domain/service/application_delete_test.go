@@ -251,7 +251,7 @@ func TestDeleteWhileFinalizerTerminating(t *testing.T) {
 	require.NotNil(t, checkCR.DeletionTimestamp)
 
 	// Both DeleteEnvBinding and DeleteApplication must succeed without 10020 / 10019 deadlock while finalizer finishes GC!
-	require.NoError(t, appSvc.EnvBindingService.DeleteEnvBinding(ctx, appModel, "dev-robopolice"))
+	require.NoError(t, appSvc.EnvBindingService.DeleteEnvBinding(ctx, appModel, "dev-robopolice", false))
 	require.NoError(t, store.Add(ctx, &model.EnvBinding{AppPrimaryKey: "terminating-app", Name: "dev-robopolice", AppDeployName: "terminating-app"}))
 	require.NoError(t, appSvc.DeleteApplication(ctx, appModel))
 }

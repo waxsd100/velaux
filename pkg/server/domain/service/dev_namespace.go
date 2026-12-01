@@ -19,6 +19,7 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 
 	corev1 "k8s.io/api/core/v1"
@@ -224,6 +225,9 @@ func deleteDevNamespaceIfUnused(ctx context.Context, store datastore.DataStore, 
 // DeleteTargetWithOptions deletes a Delivery Target and, when deleteNamespace is true,
 // also deletes its writable Dev Kubernetes namespace if no other Env/Target/Application uses it.
 func (dt *targetServiceImpl) DeleteTargetWithOptions(ctx context.Context, targetName string, deleteNamespace bool) error {
+	if !deleteNamespace {
+		return dt.DeleteTarget(ctx, targetName)
+	}
 	ddt, err := dt.GetTarget(ctx, targetName)
 	if errors.Is(err, datastore.ErrRecordExist) {
 		return nil
@@ -231,18 +235,33 @@ func (dt *targetServiceImpl) DeleteTargetWithOptions(ctx context.Context, target
 	if err != nil {
 		return err
 	}
-	var candidateNs string
-	if deleteNamespace && ddt.Cluster != nil && isLocalClusterName(ddt.Cluster.ClusterName) && ddt.Cluster.Namespace != "" {
-		var ns corev1.Namespace
-		if getErr := dt.K8sClient.Get(ctx, k8stypes.NamespacedName{Name: ddt.Cluster.Namespace}, &ns); getErr == nil && isDeletableDevNamespace(&ns) {
-			candidateNs = ddt.Cluster.Namespace
+	envs, err := dt.Store.List(ctx, &model.Env{}, nil)
+	if err != nil {
+		return err
+	}
+	for _, e := range envs {
+		if slices.Contains(e.(*model.Env).Targets, targetName) {
+			return bcode.ErrTargetInUseByEnv
 		}
 	}
-	if candidateNs == "" {
-		if err = repository.DeleteTargetNamespace(ctx, dt.K8sClient, ddt.Cluster.ClusterName, ddt.Cluster.Namespace); err != nil {
-			return err
+	if ddt.Cluster == nil || !isLocalClusterName(ddt.Cluster.ClusterName) || ddt.Cluster.Namespace == "" || dt.K8sClient == nil {
+		return dt.DeleteTarget(ctx, targetName)
+	}
+	allTargets, err := dt.Store.List(ctx, &model.Target{}, nil)
+	if err != nil {
+		return err
+	}
+	for _, entity := range allTargets {
+		t := entity.(*model.Target)
+		if t.Name != ddt.Name && t.Cluster != nil && *t.Cluster == *ddt.Cluster {
+			return dt.DeleteTarget(ctx, targetName)
 		}
 	}
+	var ns corev1.Namespace
+	if getErr := dt.K8sClient.Get(ctx, k8stypes.NamespacedName{Name: ddt.Cluster.Namespace}, &ns); getErr != nil || !isDeletableDevNamespace(&ns) {
+		return dt.DeleteTarget(ctx, targetName)
+	}
+	candidateNs := ddt.Cluster.Namespace
 	if err = managePrivilegesForTarget(ctx, dt.K8sClient, ddt, true); err != nil {
 		return err
 	}
@@ -252,11 +271,9 @@ func (dt *targetServiceImpl) DeleteTargetWithOptions(ctx context.Context, target
 		}
 		return err
 	}
-	if candidateNs != "" {
-		if nsErr := deleteDevNamespaceIfUnused(ctx, dt.Store, dt.K8sClient, candidateNs); nsErr != nil {
-			klog.Warningf("delete Dev namespace %s after target %s deletion failed: %v", pkgUtils.Sanitize(candidateNs), pkgUtils.Sanitize(ddt.Name), nsErr)
-			_ = repository.DeleteTargetNamespace(ctx, dt.K8sClient, ddt.Cluster.ClusterName, ddt.Cluster.Namespace)
-		}
+	if nsErr := deleteDevNamespaceIfUnused(ctx, dt.Store, dt.K8sClient, candidateNs); nsErr != nil {
+		klog.Warningf("delete Dev namespace %s after target %s deletion failed: %v", pkgUtils.Sanitize(candidateNs), pkgUtils.Sanitize(ddt.Name), nsErr)
+		_ = repository.DeleteTargetNamespace(ctx, dt.K8sClient, ddt.Cluster.ClusterName, ddt.Cluster.Namespace)
 	}
 	return nil
 }

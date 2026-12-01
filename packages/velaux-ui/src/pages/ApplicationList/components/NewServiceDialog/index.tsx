@@ -1,5 +1,5 @@
 import { Button, Dialog, Field, Form, Input, Message, Radio, Select, Switch } from '@alifd/next';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 import type { Env, UserProject } from '@velaux/data';
 import { createApplication } from '../../../../api/application';
@@ -43,6 +43,7 @@ export const NewServiceDialog = (props: Props) => {
   const [envs, setEnvs] = useState<Env[]>([]);
   const [autoCreateDevEnv, setAutoCreateDevEnv] = useState<boolean>(true);
   const [saving, setSaving] = useState(false);
+  const lastAutoSelectedEnvRef = useRef<string>('');
 
   const project = field.getValue('project') as string;
   const rawAppName = ((field.getValue('name') as string) || '').trim();
@@ -63,12 +64,17 @@ export const NewServiceDialog = (props: Props) => {
     });
   }, [project]);
 
-  // If `dev-<app>` already exists when typing `name` and no env is manually picked, pre-select it.
+  // If `dev-<app>` already exists when typing `name` and no env is manually picked, pre-select it once.
   useEffect(() => {
-    if (matchingExistingDevEnv && chosenEnvs.length === 0) {
+    if (!matchingExistingDevEnv) {
+      lastAutoSelectedEnvRef.current = '';
+      return;
+    }
+    if (chosenEnvs.length === 0 && lastAutoSelectedEnvRef.current !== matchingExistingDevEnv.name) {
+      lastAutoSelectedEnvRef.current = matchingExistingDevEnv.name;
       field.setValue('envs', [matchingExistingDevEnv.name]);
     }
-  }, [matchingExistingDevEnv]);
+  }, [matchingExistingDevEnv, chosenEnvs.length, field]);
 
   const ensureDedicatedDevEnv = async (appName: string, alias?: string, targetProject?: string): Promise<string> => {
     const devName = `dev-${appName}`;
@@ -191,6 +197,7 @@ export const NewServiceDialog = (props: Props) => {
               disabled={!!props.project}
               dataSource={(props.projects || []).map((p) => ({ value: p.name, label: p.alias || p.name }))}
               onChange={(v: string) => {
+                lastAutoSelectedEnvRef.current = '';
                 field.setValue('project', v);
                 field.setValue('envs', []);
               }}

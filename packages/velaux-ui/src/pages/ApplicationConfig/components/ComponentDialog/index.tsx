@@ -31,6 +31,7 @@ import type {
   ApplicationComponentConfig,
   ApplicationComponentBase,
   EnvBinding,
+  ComponentDependency,
 } from '@velaux/data';
 import { checkName } from '../../../../utils/common';
 import { locale } from '../../../../utils/locale';
@@ -71,7 +72,6 @@ import {
   AiOutlineSwap,
   AiOutlineWarning,
 } from 'react-icons/ai';
-import type { ComponentDependency } from '@velaux/data';
 import type { DependencyItem } from '../../../../utils/dependencies';
 
 import { dependsOnOptions } from '../ComponentList/model';
@@ -1157,10 +1157,10 @@ class ComponentDialog extends React.Component<Props, State> {
                   if (res && Array.isArray(res.secrets)) {
                     const nonEmpty = res.secrets.filter((s) => s.keys && s.keys.length > 0);
                     this.setState(
-                      {
+                      (prev) => ({
                         envSecrets: nonEmpty,
-                        selectedSecretName: nonEmpty[0]?.name || this.state.selectedSecretName,
-                      },
+                        selectedSecretName: nonEmpty[0]?.name || prev.selectedSecretName,
+                      }),
                       () => {
                         this.syncSecretsToUISchemaStore(nonEmpty, this.state.siblingComponents, this.state.devEnvName);
                       }

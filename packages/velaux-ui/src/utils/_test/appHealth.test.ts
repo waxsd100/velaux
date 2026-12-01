@@ -5,6 +5,7 @@ import {
   envPhase,
   phaseLabel,
   phaseTone,
+  showPhaseBadge,
   componentRatio,
   healthCounts,
   healthOf,
@@ -101,5 +102,17 @@ describe('envPhase', () => {
     expect(phaseTone('running')).to.equal('healthy');
     expect(phaseTone('workflowFailed')).to.equal('failed');
     expect(phaseTone('rendering')).to.equal('progressing');
+  });
+});
+
+describe('showPhaseBadge', () => {
+  it('hides the phase badge when empty or duplicating the health badge label', () => {
+    expect(showPhaseBadge('undeployed', undefined)).to.equal(false);
+    expect(showPhaseBadge('undeployed', '')).to.equal(false);
+    expect(showPhaseBadge('unhealthy', 'unhealthy')).to.equal(false);
+    expect(showPhaseBadge('healthy', 'running')).to.equal(true);
+    expect(showPhaseBadge('unhealthy', 'running')).to.equal(true);
+    expect(showPhaseBadge('failed', 'workflowFailed')).to.equal(true);
+    expect(showPhaseBadge('progressing', 'rendering')).to.equal(true);
   });
 });

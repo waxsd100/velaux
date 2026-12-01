@@ -14,6 +14,7 @@ import {
   pausedEnvs,
   phaseLabel,
   phaseTone,
+  showPhaseBadge,
   summariseStatuses,
 } from '../../../../pages/ApplicationList/components/AppStatus/health';
 import { addLink, environmentViews, tabRuns, tabsReadOnly } from './add';
@@ -143,7 +144,7 @@ const EnvironmentBarView = (props: {
         </Link>
         <span className="environment-bar-name">{binding?.alias || envName}</span>
         <StatusBadge tone={health} label={healthLabels[health]} />
-        {phase && (
+        {showPhaseBadge(health, phase) && (
           <StatusBadge
             tone={phaseTone(phase)}
             label={phaseLabel(phase)}

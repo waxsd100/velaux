@@ -158,3 +158,13 @@ export function phaseLabel(phase?: string): string {
 export function envPhase(statuses: EnvironmentStatus[], envName: string): string | undefined {
   return (statuses || []).find((s) => s.envName === envName)?.status?.status;
 }
+
+// showPhaseBadge reports whether the Application phase badge adds information
+// beyond the environment health badge (for instance, phase "unhealthy" renders
+// the same label and tone as health "unhealthy").
+export function showPhaseBadge(health: AppHealth, phase?: string): boolean {
+  if (!phase) {
+    return false;
+  }
+  return phaseLabel(phase).toLowerCase() !== healthLabels[health].toLowerCase();
+}

@@ -6,6 +6,7 @@ export interface Project {
   createTime?: string;
   updateTime?: string;
   owner?: NameAlias;
+  namespace?: string;
 }
 
 export interface ProjectBaseCreate {
@@ -13,6 +14,7 @@ export interface ProjectBaseCreate {
   alias?: string;
   description?: string;
   owner?: string;
+  namespace?: string;
 }
 
 export interface ProjectDetail {
@@ -22,6 +24,7 @@ export interface ProjectDetail {
   createTime?: string;
   updateTime?: string;
   owner?: NameAlias;
+  namespace?: string;
 }
 
 export interface ProjectUser {

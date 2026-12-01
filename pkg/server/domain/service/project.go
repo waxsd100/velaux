@@ -21,11 +21,15 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 
 	terraformapi "github.com/oam-dev/terraform-controller/api/v1beta1"
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	ktypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -60,6 +64,8 @@ type ProjectService interface {
 	DeleteProjectUser(ctx context.Context, projectName string, userName string) error
 	UpdateProjectUser(ctx context.Context, projectName string, userName string, req apisv1.UpdateProjectUserRequest) (*apisv1.ProjectUserBase, error)
 	ListTerraformProviders(ctx context.Context, projectName string) ([]*apisv1.TerraformProvider, error)
+	ListStaleProjectAccess(ctx context.Context) ([]apisv1.StaleProjectAccess, error)
+	RemoveStaleProjectAccess(ctx context.Context, access apisv1.StaleProjectAccess) error
 }
 
 type projectServiceImpl struct {
@@ -76,8 +82,20 @@ func NewProjectService() ProjectService {
 	return &projectServiceImpl{}
 }
 
-// Init migrates legacy project namespace settings and cleans up unused develop namespace when project-dedicated namespaces are disabled.
+// Init logs stale project access left behind by deleted projects and, when project-dedicated namespaces are disabled,
+// migrates legacy develop project namespace settings and cleans up unused develop namespace.
 func (p *projectServiceImpl) Init(ctx context.Context) error {
+	if p.K8sClient != nil && p.Store != nil {
+		stale, err := p.ListStaleProjectAccess(ctx)
+		if err != nil {
+			klog.Warningf("failed to check for access left by deleted projects: %s", err.Error())
+		} else {
+			for _, a := range stale {
+				klog.Warningf("RoleBinding %s/%s still grants group %s%s, whose project no longer exists; remove it on the Project Access admin page in VelaUX, or with kubectl",
+					a.Namespace, a.Binding, apiutils.KubeVelaProjectGroupPrefix, a.Project)
+			}
+		}
+	}
 	if !isProjectNamespaceDisabled() || p.Store == nil {
 		return nil
 	}
@@ -275,6 +293,111 @@ func resolveNewProjectNamespace(ctx context.Context, cli client.Client, req apis
 		return "", bcode.ErrProjectNamespaceFail
 	}
 	return namespace, nil
+}
+
+// listProjectRoleBindings lists all RoleBindings when permitted, or falls back to named Get calls
+// for VelaUX's managed RoleBindings when minimal RBAC restricts cluster-wide RoleBinding list.
+func listProjectRoleBindings(ctx context.Context, cli client.Client) ([]rbacv1.RoleBinding, error) {
+	var bindings rbacv1.RoleBindingList
+	err := cli.List(ctx, &bindings)
+	if err == nil {
+		return bindings.Items, nil
+	}
+	if !apierrors.IsForbidden(err) {
+		return nil, err
+	}
+	var nsList corev1.NamespaceList
+	if nsErr := cli.List(ctx, &nsList); nsErr != nil {
+		if apierrors.IsForbidden(nsErr) {
+			return nil, nil
+		}
+		return nil, nsErr
+	}
+	managedNames := []string{"kubevela:writer:binding", "kubevela:writer:application:binding"}
+	var items []rbacv1.RoleBinding
+	for _, ns := range nsList.Items {
+		if ns.DeletionTimestamp != nil || isProtectedNamespaceByName(ns.Name) {
+			continue
+		}
+		for _, name := range managedNames {
+			var rb rbacv1.RoleBinding
+			if getErr := cli.Get(ctx, ktypes.NamespacedName{Namespace: ns.Name, Name: name}, &rb); getErr == nil {
+				items = append(items, rb)
+			}
+		}
+	}
+	return items, nil
+}
+
+// ListStaleProjectAccess lists RoleBindings on the hub that still name the group of a project that no longer exists.
+func (p *projectServiceImpl) ListStaleProjectAccess(ctx context.Context) ([]apisv1.StaleProjectAccess, error) {
+	if p.K8sClient == nil {
+		return nil, nil
+	}
+	hubCtx := apiutils.WithProject(ctx, "")
+	items, err := listProjectRoleBindings(hubCtx, p.K8sClient)
+	if err != nil {
+		return nil, err
+	}
+	exists := map[string]bool{}
+	var stale []apisv1.StaleProjectAccess
+	for _, b := range items {
+		for _, s := range b.Subjects {
+			project, ok := projectOfGroup(s)
+			if !ok {
+				continue
+			}
+			live, checked := exists[project]
+			if !checked {
+				var err error
+				if live, err = p.Store.IsExist(ctx, &model.Project{Name: project}); err != nil {
+					return nil, err
+				}
+				exists[project] = live
+			}
+			if !live {
+				stale = append(stale, apisv1.StaleProjectAccess{Namespace: b.Namespace, Binding: b.Name, Project: project, Role: b.RoleRef.Name})
+			}
+		}
+	}
+	return stale, nil
+}
+
+// RemoveStaleProjectAccess removes a deleted project's group from one RoleBinding, and the binding with its last subject.
+func (p *projectServiceImpl) RemoveStaleProjectAccess(ctx context.Context, access apisv1.StaleProjectAccess) error {
+	live, err := p.Store.IsExist(ctx, &model.Project{Name: access.Project})
+	if err != nil {
+		return err
+	}
+	if live {
+		return bcode.ErrProjectAccessNotStale
+	}
+	hubCtx := apiutils.WithProject(ctx, "")
+	var binding rbacv1.RoleBinding
+	if err := p.K8sClient.Get(hubCtx, ktypes.NamespacedName{Namespace: access.Namespace, Name: access.Binding}, &binding); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	subjects := slices.DeleteFunc(slices.Clone(binding.Subjects), func(s rbacv1.Subject) bool {
+		project, ok := projectOfGroup(s)
+		return ok && project == access.Project
+	})
+	if len(subjects) == len(binding.Subjects) {
+		return nil
+	}
+	if len(subjects) == 0 {
+		return client.IgnoreNotFound(p.K8sClient.Delete(hubCtx, &binding))
+	}
+	binding.Subjects = subjects
+	return p.K8sClient.Update(hubCtx, &binding)
+}
+
+// projectOfGroup returns the project a VelaUX project group subject stands for.
+func projectOfGroup(s rbacv1.Subject) (string, bool) {
+	if s.Kind != rbacv1.GroupKind || !strings.HasPrefix(s.Name, apiutils.KubeVelaProjectGroupPrefix) {
+		return "", false
+	}
+	project := strings.TrimPrefix(s.Name, apiutils.KubeVelaProjectGroupPrefix)
+	return project, project != ""
 }
 
 // CreateProject create project

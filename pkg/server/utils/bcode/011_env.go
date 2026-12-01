@@ -60,3 +60,6 @@ var ErrDevNamespaceProtected = NewBcode(403, 11014, "only unpromoted writable De
 
 // ErrDevNamespaceInUse indicates the namespace is still referenced by an environment, target, or deployed application.
 var ErrDevNamespaceInUse = NewBcode(400, 11015, "namespace cannot be deleted while still referenced by an environment, target, or deployed application")
+
+// ErrEnvTargetNotInProject means a target belongs to a different project from the env
+var ErrEnvTargetNotInProject = NewBcode(400, 11016, "the target belongs to a different project from the env")

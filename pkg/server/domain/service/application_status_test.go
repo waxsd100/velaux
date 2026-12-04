@@ -144,16 +144,17 @@ func TestApplicationStatusFromDerivesDependenciesFromTheDeployedSpec(t *testing.
 // A spec changed since VelaUX last deployed it is never rolled out while the deploy's publishVersion stays.
 func TestApplicationStatusFromReportsChangesOutsideVelaUX(t *testing.T) {
 	for _, tc := range []struct {
-		name, annotations string
-		want              bool
+		name, metadata string
+		want           bool
 	}{
-		{"unchanged since the deploy", `{"ux.oam.dev/deployed-generation": "3"}`, false},
-		{"changed since the deploy", `{"ux.oam.dev/deployed-generation": "2"}`, true},
-		{"never deployed from VelaUX", `{}`, false},
+		{"unchanged since the deploy", `"generation": 3, "annotations": {"ux.oam.dev/deployed-generation": "3"}`, false},
+		{"changed since the deploy", `"generation": 3, "annotations": {"ux.oam.dev/deployed-generation": "2"}`, true},
+		{"never deployed from VelaUX", `"generation": 3, "annotations": {}`, false},
+		{"terminating after recycle bumps generation", `"generation": 4, "deletionTimestamp": "2026-12-04T11:00:00Z", "annotations": {"ux.oam.dev/deployed-generation": "3"}`, false},
 	} {
 		status, err := applicationStatusFrom(application(t, `{
 			"apiVersion": "core.oam.dev/v1beta1", "kind": "Application",
-			"metadata": {"name": "shop", "generation": 3, "annotations": `+tc.annotations+`},
+			"metadata": {"name": "shop", `+tc.metadata+`},
 			"status": {"status": "running", "observedGeneration": 3}}`))
 		require.NoError(t, err)
 		require.Equal(t, tc.want, status.ChangedOutsideVelaUX, tc.name)

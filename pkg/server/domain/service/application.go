@@ -398,7 +398,7 @@ func applicationStatusFrom(obj *unstructured.Unstructured) (*apisv1.ApplicationS
 	status.ReconcileInterval = annotations[oam.AnnotationReconcileInterval]
 	status.RestartWorkflow = annotations[oam.AnnotationWorkflowRestart]
 	status.AutoUpdate = annotations[oam.AnnotationAutoUpdate] == True
-	if deployed, ok := annotations[model.AnnotationDeployedGeneration]; ok {
+	if deployed, ok := annotations[model.AnnotationDeployedGeneration]; ok && obj.GetDeletionTimestamp() == nil {
 		status.ChangedOutsideVelaUX = deployed != strconv.FormatInt(obj.GetGeneration(), 10)
 	}
 	if obj.GetGeneration() > status.ObservedGeneration {
@@ -2203,6 +2203,10 @@ func (c *applicationServiceImpl) RollbackWithRevision(ctx context.Context, appli
 			return nil, err
 		}
 		rollbackApplication = rollBackApp
+	}
+
+	if err := c.recordDeployedGeneration(ctx, rollbackApplication); err != nil {
+		klog.Warningf("failed to record the deployed generation after rollback of %s: %s", application.PrimaryKey(), err.Error())
 	}
 
 	work, _, err := convert.FromCRWorkflow(ctx, c.KubeClient, application.PrimaryKey(), rollbackApplication, revision.EnvName)

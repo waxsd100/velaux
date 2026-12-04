@@ -34,10 +34,15 @@ const PromoteReadinessDialog: React.FC<Props> = ({ visible, appName, components,
   const [publicInProd, setPublicInProd] = useState<boolean>(false);
   const [singleReplica, setSingleReplica] = useState<boolean>(false);
 
-  const devEnvName = useMemo(
-    () => (envbinding || []).find((e) => e.name.startsWith('dev-'))?.name || envbinding?.[0]?.name || '',
+  const devBinding = useMemo(
+    () =>
+      (envbinding || []).find((e) => (e.appDeployNamespace || e.targets?.[0]?.cluster?.namespace || e.name).startsWith('dev-')) ||
+      envbinding?.[0],
     [envbinding]
   );
+  const devEnvName = devBinding?.name || '';
+  const devNamespace =
+    devBinding?.appDeployNamespace || devBinding?.targets?.[0]?.cluster?.namespace || devEnvName || '';
 
   useEffect(() => {
     if (!visible || !appName) {
@@ -70,6 +75,7 @@ const PromoteReadinessDialog: React.FC<Props> = ({ visible, appName, components,
       auditApplicationPromoteReadiness({
         appName,
         devEnvName,
+        devNamespace,
         components: detailedComponents.map((c) => ({
           name: c.name,
           componentType: c.type,
@@ -78,12 +84,13 @@ const PromoteReadinessDialog: React.FC<Props> = ({ visible, appName, components,
         })),
         envSecrets,
       }),
-    [appName, devEnvName, detailedComponents, envSecrets]
+    [appName, devEnvName, devNamespace, detailedComponents, envSecrets]
   );
 
+  const fallbackDevNs = appName.startsWith('dev-') ? appName : `dev-${appName}`;
   const promoteScript = useMemo(
-    () => buildPromoteCommands(devEnvName || `dev-${appName}`, { publicInProd, singleReplica }),
-    [devEnvName, appName, publicInProd, singleReplica]
+    () => buildPromoteCommands(devNamespace || fallbackDevNs, { publicInProd, singleReplica }),
+    [devNamespace, fallbackDevNs, publicInProd, singleReplica]
   );
 
   const copyText = (text: string) => {
@@ -94,22 +101,28 @@ const PromoteReadinessDialog: React.FC<Props> = ({ visible, appName, components,
     }
   };
 
+  if (!visible) {
+    return null;
+  }
+
   return (
     <Dialog
+      v2
       visible={visible}
       title={i18n.t('Production Promotion Check & Dev Helper').toString()}
       onCancel={onClose}
       onClose={onClose}
+      overflowScroll={true}
+      width={780}
       footer={
         <Button type="primary" onClick={onClose}>
           <Translation>Close</Translation>
         </Button>
       }
       locale={locale().Dialog}
-      style={{ width: 780 }}
       className="promote-readiness-dialog"
     >
-      <Loading visible={loading} style={{ width: '100%' }}>
+      <Loading visible={loading} className="prd-loading">
         <div className="prd-body">
           {/* 1. Readiness Checklist */}
           <div className="prd-section">
@@ -144,8 +157,8 @@ const PromoteReadinessDialog: React.FC<Props> = ({ visible, appName, components,
                 {report.portForwardCommands.map((pf) => (
                   <div key={`${pf.componentName}-${pf.port}`} className="prd-cmd-row">
                     <code>{pf.command}</code>
-                    <Button size="small" text onClick={() => copyText(pf.command)}>
-                      <AiOutlineCopy style={{ marginRight: 3 }} />
+                    <Button size="small" text className="prd-copy-btn" onClick={() => copyText(pf.command)}>
+                      <AiOutlineCopy />
                       <Translation>Copy</Translation>
                     </Button>
                   </div>
@@ -165,9 +178,10 @@ const PromoteReadinessDialog: React.FC<Props> = ({ visible, appName, components,
                 <Button
                   size="small"
                   text
+                  className="prd-copy-btn"
                   onClick={() => copyText(report.secretManagerCommands.map((s) => s.command).join('\n'))}
                 >
-                  <AiOutlineCopy style={{ marginRight: 3 }} />
+                  <AiOutlineCopy />
                   <Translation>Copy All</Translation>
                 </Button>
               </div>
@@ -175,7 +189,7 @@ const PromoteReadinessDialog: React.FC<Props> = ({ visible, appName, components,
                 {report.secretManagerCommands.map((sm) => (
                   <div key={sm.gsmName} className="prd-cmd-row">
                     <code>{sm.command}</code>
-                    <Button size="small" text onClick={() => copyText(sm.command)}>
+                    <Button size="small" text className="prd-copy-btn" onClick={() => copyText(sm.command)}>
                       <AiOutlineCopy />
                     </Button>
                   </div>
@@ -190,8 +204,8 @@ const PromoteReadinessDialog: React.FC<Props> = ({ visible, appName, components,
               <span className="prd-section-title">
                 <Translation>Promote to Production Commands (vela-promote)</Translation>
               </span>
-              <Button size="small" type="secondary" onClick={() => copyText(promoteScript)}>
-                <AiOutlineCopy style={{ marginRight: 4 }} />
+              <Button size="small" type="secondary" className="prd-copy-btn" onClick={() => copyText(promoteScript)}>
+                <AiOutlineCopy />
                 <Translation>Copy Commands</Translation>
               </Button>
             </div>

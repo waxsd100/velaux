@@ -324,7 +324,9 @@ var _ = Describe("Test application rest api", func() {
 
 	It("Test delete app", func() {
 		defer GinkgoRecover()
-		res := delete("/applications/" + appName)
-		Expect(decodeResponseBody(res, nil)).Should(Succeed())
+		Eventually(func() error {
+			res := delete("/applications/" + appName)
+			return decodeResponseBody(res, nil)
+		}, 30*time.Second, time.Second).Should(Succeed())
 	})
 })

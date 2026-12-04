@@ -103,4 +103,46 @@ describe('platformHelpers', () => {
     expect(cmd).to.contain('wax100.io/public=true');
     expect(cmd).to.contain('wax100.io/single-replica=true');
   });
+
+  it('validates Dev Namespace (dev-<app>) rather than rejecting dev- prefixed application names', () => {
+    const devPrefixedApp = auditApplicationPromoteReadiness({
+      appName: 'dev-robopolice',
+      devEnvName: 'robopolice',
+      devNamespace: 'dev-robopolice',
+      components: [],
+      envSecrets: [],
+    });
+    expect(devPrefixedApp.hasBlockingError).to.equal(false);
+    expect(devPrefixedApp.checks[0].status).to.equal('ok');
+    expect(devPrefixedApp.checks[0].detail).to.contain('dev-robopolice');
+    expect(devPrefixedApp.checks[0].detail).to.contain('prod-robopolice');
+
+    const missingDevPrefix = auditApplicationPromoteReadiness({
+      appName: 'robopolice',
+      devNamespace: 'robopolice',
+      components: [],
+      envSecrets: [],
+    });
+    expect(missingDevPrefix.hasBlockingError).to.equal(false);
+    expect(missingDevPrefix.checks[0].status).to.equal('warn');
+    expect(missingDevPrefix.checks[0].detail).to.contain('dev-robopolice');
+
+    const doubleDevPrefix = auditApplicationPromoteReadiness({
+      appName: 'dev-robopolice',
+      devNamespace: 'dev-dev-robopolice',
+      components: [],
+      envSecrets: [],
+    });
+    expect(doubleDevPrefix.hasBlockingError).to.equal(true);
+    expect(doubleDevPrefix.checks[0].status).to.equal('error');
+
+    const prodNs = auditApplicationPromoteReadiness({
+      appName: 'robopolice',
+      devNamespace: 'prod-robopolice',
+      components: [],
+      envSecrets: [],
+    });
+    expect(prodNs.hasBlockingError).to.equal(true);
+    expect(prodNs.checks[0].status).to.equal('error');
+  });
 });

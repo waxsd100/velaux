@@ -87,7 +87,7 @@ export function validatePlatformAppName(rawName: string): string | undefined {
   }
   if (name.startsWith('dev-')) {
     const stripped = name.slice(4) || 'myapp';
-    return `アプリケーション名に「dev-」接頭辞は不要です。「${stripped}」と指定してください（環境名が自動で dev-${stripped} になります）。`;
+    return `ここでは「dev-」を除いたベース名「${stripped}」を入力してください（Dev 環境・Namespace に自動で「dev-${stripped}」が付与されます）。`;
   }
   if (name.startsWith('prod-')) {
     const stripped = name.slice(5) || 'myapp';
@@ -241,9 +241,13 @@ export function buildPromoteCommands(
   return lines.join('\n');
 }
 
+const RESERVED_PROMOTE_SOURCE_NS_RE =
+  /^(?:default|kube-.*|vela-system|velaux-store|infra|kyverno|external-secrets|reloader|headlamp|dev-access|config-management-.*|resource-group-system|gmp-.*|gke-.*|prod|prod-.*)$/;
+
 export function auditApplicationPromoteReadiness(params: {
   appName: string;
   devEnvName?: string;
+  devNamespace?: string;
   components: Array<{
     name: string;
     componentType?: string;
@@ -252,40 +256,74 @@ export function auditApplicationPromoteReadiness(params: {
   }>;
   envSecrets: EnvSecretItem[];
 }): PromoteReadinessReport {
-  const { appName, devEnvName, components, envSecrets } = params;
+  const { appName, devEnvName, devNamespace, components, envSecrets } = params;
   const checks: ReadinessCheckItem[] = [];
-  const expectedDevNs = `dev-${appName}`;
+  const baseAppSlug = (appName || '').trim().replace(/^dev-/, '') || 'myapp';
+  const expectedDevNs = `dev-${baseAppSlug}`;
+  const effectiveDevNs = (devNamespace || devEnvName || '').trim();
 
-  // 1. App & Dev Env Naming Check
-  const nameErr = validatePlatformAppName(appName);
-  if (nameErr) {
+  // 1. Dev Namespace Naming Check (vela-promote derives <app> from Dev Namespace: dev-<app> -> <app>)
+  if (!effectiveDevNs) {
+    checks.push({
+      id: 'naming',
+      status: 'warn',
+      title: '開発環境（Dev Namespace）バインディング',
+      detail: `開発環境（Namespace「${expectedDevNs}」）がまだ紐付いていません。Dev Namespace は「dev-<アプリ名>」形式で作成してください。`,
+    });
+  } else if (RESERVED_PROMOTE_SOURCE_NS_RE.test(effectiveDevNs)) {
     checks.push({
       id: 'naming',
       status: 'error',
-      title: 'アプリ名・予約語チェック',
-      detail: nameErr,
-    });
-  } else if (!devEnvName) {
-    checks.push({
-      id: 'naming',
-      status: 'warn',
-      title: '開発環境バインディング',
-      detail: `開発環境（${expectedDevNs}）がまだ紐付いていません。`,
-    });
-  } else if (devEnvName !== expectedDevNs) {
-    checks.push({
-      id: 'naming',
-      status: 'warn',
-      title: '環境名とアプリ名の対応',
-      detail: `環境名「${devEnvName}」が標準命名「${expectedDevNs}」と異なります（vela-promote は Namespace 名から先頭の dev- を除いた名前で本番 URL・Git パスを決定します）。`,
+      title: 'Dev Namespace 命名チェック',
+      detail: `Namespace「${effectiveDevNs}」は本番・保護 Namespace のため昇格元にできません。「dev-<アプリ名>」形式の Dev Namespace を使用してください。`,
     });
   } else {
-    checks.push({
-      id: 'naming',
-      status: 'ok',
-      title: '命名規則（vela-promote 互換）',
-      detail: `App: ${appName} / Dev: ${devEnvName} → Prod: prod-${appName} (${appName}.wax100.io)`,
-    });
+    const hasDevPrefix = effectiveDevNs.startsWith('dev-');
+    const promotedApp = hasDevPrefix ? effectiveDevNs.slice(4) : effectiveDevNs;
+    if (!promotedApp) {
+      checks.push({
+        id: 'naming',
+        status: 'error',
+        title: 'Dev Namespace 命名チェック',
+        detail: `Dev Namespace「${effectiveDevNs}」の「dev-」の後ろにアプリ名が必要です（例: dev-myapp）。`,
+      });
+    } else if (promotedApp.startsWith('dev-')) {
+      const cleaned = promotedApp.replace(/^dev-+/, '') || 'myapp';
+      checks.push({
+        id: 'naming',
+        status: 'error',
+        title: 'Dev Namespace 命名チェック',
+        detail: `Dev Namespace「${effectiveDevNs}」に「dev-」が二重に付いています。「dev-${cleaned}」のように先頭に 1 つだけ付けてください。`,
+      });
+    } else if (promotedApp.startsWith('prod-') || RESERVED_PLATFORM_APP_NAMES.has(promotedApp.toLowerCase())) {
+      checks.push({
+        id: 'naming',
+        status: 'error',
+        title: 'Dev Namespace 命名チェック',
+        detail: `昇格先のアプリ名「${promotedApp}」はプラットフォームの予約名のため使用できません。別の名前（例: dev-my-${promotedApp}）を指定してください。`,
+      });
+    } else if (promotedApp.length > 49) {
+      checks.push({
+        id: 'naming',
+        status: 'error',
+        title: 'Dev Namespace 命名チェック',
+        detail: `昇格先のアプリ名「${promotedApp}」が 49 文字を超えています（prod- 接頭辞を含めて 53 文字以内にしてください）。`,
+      });
+    } else if (!hasDevPrefix) {
+      checks.push({
+        id: 'naming',
+        status: 'warn',
+        title: 'Dev Namespace の「dev-」接頭辞',
+        detail: `Dev Namespace「${effectiveDevNs}」に「dev-」接頭辞がありません。開発用 Namespace は「dev-${effectiveDevNs}」のように「dev-」付きを推奨します（昇格時は先頭の dev- を除いて prod-${promotedApp} / ${promotedApp}.wax100.io になります）。`,
+      });
+    } else {
+      checks.push({
+        id: 'naming',
+        status: 'ok',
+        title: '命名規則（vela-promote 互換）',
+        detail: `Dev Namespace: ${effectiveDevNs}（dev- 接頭辞あり）→ 本番: prod-${promotedApp} / ${promotedApp}.wax100.io`,
+      });
+    }
   }
 
   // 2. Plaintext Secret Scan
@@ -418,7 +456,7 @@ export function auditApplicationPromoteReadiness(params: {
   }
 
   // 5. Generate dev-port-forward.sh & Secret Manager commands
-  const targetNs = devEnvName || expectedDevNs;
+  const targetNs = effectiveDevNs || expectedDevNs;
   const prodPrefix = `prod-${targetNs.replace(/^dev-/, '')}`;
   const portForwardCommands: PortForwardCommandItem[] = [];
   for (const comp of components) {

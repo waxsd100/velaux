@@ -57,10 +57,13 @@ export type ReadinessCheckItem = {
   detail: string;
 };
 
+export type ShellKind = 'bash' | 'powershell';
+
 export type PortForwardCommandItem = {
   componentName: string;
   port: number;
   command: string;
+  powershellCommand: string;
 };
 
 export type SecretManagerCommandItem = {
@@ -68,7 +71,15 @@ export type SecretManagerCommandItem = {
   key: string;
   gsmName: string;
   command: string;
+  powershellCommand: string;
 };
+
+export function detectDefaultShell(): ShellKind {
+  if (typeof navigator !== 'undefined' && /windows/i.test(navigator.userAgent || '')) {
+    return 'powershell';
+  }
+  return 'bash';
+}
 
 export type PromoteReadinessReport = {
   checks: ReadinessCheckItem[];
@@ -473,6 +484,7 @@ export function auditApplicationPromoteReadiness(params: {
         componentName: comp.name,
         port,
         command: `bash hack/dev-port-forward.sh ${targetNs} ${comp.name} ${port}`,
+        powershellCommand: `.\\hack\\dev-port-forward.ps1 ${targetNs} ${comp.name} ${port}`,
       });
     }
   }
@@ -486,6 +498,7 @@ export function auditApplicationPromoteReadiness(params: {
         key,
         gsmName,
         command: `printf '%s' '<本番用の値>' | gcloud secrets create ${gsmName} --data-file=- --replication-policy=automatic`,
+        powershellCommand: `$f=[IO.Path]::GetTempFileName(); try { [IO.File]::WriteAllText($f, '<本番用の値>'); gcloud secrets create ${gsmName} --data-file=$f --replication-policy=user-managed --locations=asia-northeast1 --project=wax100 } finally { Remove-Item $f -Force }`,
       });
     }
   }

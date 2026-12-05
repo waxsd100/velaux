@@ -15,7 +15,12 @@ import { listEnvSecrets } from '../../../../api/env';
 import { Translation } from '../../../../components/Translation';
 import i18n from '../../../../i18n';
 import { locale } from '../../../../utils/locale';
-import { auditApplicationPromoteReadiness, buildPromoteCommands } from '../../../../utils/platformHelpers';
+import {
+  auditApplicationPromoteReadiness,
+  buildPromoteCommands,
+  detectDefaultShell,
+} from '../../../../utils/platformHelpers';
+import type { ShellKind } from '../../../../utils/platformHelpers';
 
 import './index.less';
 
@@ -33,6 +38,7 @@ const PromoteReadinessDialog: React.FC<Props> = ({ visible, appName, components,
   const [envSecrets, setEnvSecrets] = useState<EnvSecretItem[]>([]);
   const [publicInProd, setPublicInProd] = useState<boolean>(false);
   const [singleReplica, setSingleReplica] = useState<boolean>(false);
+  const [shell, setShell] = useState<ShellKind>(() => detectDefaultShell());
 
   const devBinding = useMemo(
     () =>
@@ -150,19 +156,40 @@ const PromoteReadinessDialog: React.FC<Props> = ({ visible, appName, components,
           {/* 2. Local gVisor Port-Forward Commands */}
           {report.portForwardCommands.length > 0 && (
             <div className="prd-section">
-              <div className="prd-section-title">
-                <Translation>Local Port-Forward in gVisor Sandbox (dev-port-forward.sh)</Translation>
+              <div className="prd-section-head">
+                <span className="prd-section-title">
+                  <Translation>Local Port-Forward in gVisor Sandbox (dev-port-forward.sh)</Translation>
+                </span>
+                <div className="prd-shell-toggle" role="group" aria-label="Shell">
+                  <button
+                    type="button"
+                    className={`prd-shell-btn ${shell === 'powershell' ? 'is-active' : ''}`}
+                    onClick={() => setShell('powershell')}
+                  >
+                    PowerShell (Windows)
+                  </button>
+                  <button
+                    type="button"
+                    className={`prd-shell-btn ${shell === 'bash' ? 'is-active' : ''}`}
+                    onClick={() => setShell('bash')}
+                  >
+                    Bash
+                  </button>
+                </div>
               </div>
               <div className="prd-cmd-list">
-                {report.portForwardCommands.map((pf) => (
-                  <div key={`${pf.componentName}-${pf.port}`} className="prd-cmd-row">
-                    <code>{pf.command}</code>
-                    <Button size="small" text className="prd-copy-btn" onClick={() => copyText(pf.command)}>
-                      <AiOutlineCopy />
-                      <Translation>Copy</Translation>
-                    </Button>
-                  </div>
-                ))}
+                {report.portForwardCommands.map((pf) => {
+                  const cmd = shell === 'powershell' ? pf.powershellCommand : pf.command;
+                  return (
+                    <div key={`${pf.componentName}-${pf.port}`} className="prd-cmd-row">
+                      <code>{cmd}</code>
+                      <Button size="small" text className="prd-copy-btn" onClick={() => copyText(cmd)}>
+                        <AiOutlineCopy />
+                        <Translation>Copy</Translation>
+                      </Button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -175,25 +202,54 @@ const PromoteReadinessDialog: React.FC<Props> = ({ visible, appName, components,
                   <Translation>Production GCP Secret Manager Registration</Translation> (
                   {report.secretManagerCommands.length})
                 </span>
-                <Button
-                  size="small"
-                  text
-                  className="prd-copy-btn"
-                  onClick={() => copyText(report.secretManagerCommands.map((s) => s.command).join('\n'))}
-                >
-                  <AiOutlineCopy />
-                  <Translation>Copy All</Translation>
-                </Button>
+                <div className="prd-head-actions">
+                  {report.portForwardCommands.length === 0 && (
+                    <div className="prd-shell-toggle" role="group" aria-label="Shell">
+                      <button
+                        type="button"
+                        className={`prd-shell-btn ${shell === 'powershell' ? 'is-active' : ''}`}
+                        onClick={() => setShell('powershell')}
+                      >
+                        PowerShell (Windows)
+                      </button>
+                      <button
+                        type="button"
+                        className={`prd-shell-btn ${shell === 'bash' ? 'is-active' : ''}`}
+                        onClick={() => setShell('bash')}
+                      >
+                        Bash
+                      </button>
+                    </div>
+                  )}
+                  <Button
+                    size="small"
+                    text
+                    className="prd-copy-btn"
+                    onClick={() =>
+                      copyText(
+                        report.secretManagerCommands
+                          .map((s) => (shell === 'powershell' ? s.powershellCommand : s.command))
+                          .join('\n')
+                      )
+                    }
+                  >
+                    <AiOutlineCopy />
+                    <Translation>Copy All</Translation>
+                  </Button>
+                </div>
               </div>
               <div className="prd-cmd-list">
-                {report.secretManagerCommands.map((sm) => (
-                  <div key={sm.gsmName} className="prd-cmd-row">
-                    <code>{sm.command}</code>
-                    <Button size="small" text className="prd-copy-btn" onClick={() => copyText(sm.command)}>
-                      <AiOutlineCopy />
-                    </Button>
-                  </div>
-                ))}
+                {report.secretManagerCommands.map((sm) => {
+                  const cmd = shell === 'powershell' ? sm.powershellCommand : sm.command;
+                  return (
+                    <div key={sm.gsmName} className="prd-cmd-row">
+                      <code>{cmd}</code>
+                      <Button size="small" text className="prd-copy-btn" onClick={() => copyText(cmd)}>
+                        <AiOutlineCopy />
+                      </Button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

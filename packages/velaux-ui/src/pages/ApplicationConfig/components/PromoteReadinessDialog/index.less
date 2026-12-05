@@ -71,6 +71,41 @@
     white-space: nowrap;
   }
 
+  .prd-head-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .prd-shell-toggle {
+    display: inline-flex;
+    flex-shrink: 0;
+    padding: 2px;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+  }
+
+  .prd-shell-btn {
+    padding: 2px 8px;
+    color: #475569;
+    font-weight: 500;
+    font-size: 11px;
+    line-height: 1.5;
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+
+    &.is-active {
+      color: #0f172a;
+      font-weight: 600;
+      background: #fff;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+  }
+
   .prd-checks {
     display: flex;
     flex-direction: column;

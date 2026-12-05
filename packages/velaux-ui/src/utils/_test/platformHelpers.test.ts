@@ -96,7 +96,13 @@ describe('platformHelpers', () => {
     expect(report.portForwardCommands[0].command).to.equal(
       'bash hack/dev-port-forward.sh dev-robopolis robopolis-web 8080'
     );
+    expect(report.portForwardCommands[0].powershellCommand).to.equal(
+      '.\\hack\\dev-port-forward.ps1 dev-robopolis robopolis-web 8080'
+    );
     expect(report.secretManagerCommands[0].gsmName).to.equal('prod-robopolis_robopolis-secret-DISCORD_TOKEN');
+    expect(report.secretManagerCommands[0].powershellCommand).to.contain(
+      'gcloud secrets create prod-robopolis_robopolis-secret-DISCORD_TOKEN'
+    );
 
     const cmd = buildPromoteCommands('dev-robopolis', { publicInProd: true, singleReplica: true });
     expect(cmd).to.contain('wax100.io/promote=true');

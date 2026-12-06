@@ -194,7 +194,7 @@ class Application extends Component<Props, State> {
           subTitle="Deploy and manage all your applications"
           extButtons={
             isReadOnlyProject
-              ? []
+              ? undefined
               : [
                   <Permission request={{ resource: 'project:?/application:*', action: 'create' }} project={'?'}>
                     <Button

@@ -186,23 +186,28 @@ class Application extends Component<Props, State> {
           }
         });
     });
+    const isReadOnlyProject = this.props.currentProject?.current === 'production';
     return (
       <div>
         <ListTitle
           title="Applications"
           subTitle="Deploy and manage all your applications"
-          extButtons={[
-            <Permission request={{ resource: 'project:?/application:*', action: 'create' }} project={'?'}>
-              <Button
-                type="primary"
-                onClick={() => {
-                  this.setState({ showAddApplication: true });
-                }}
-              >
-                <Translation>New Application</Translation>
-              </Button>
-            </Permission>,
-          ]}
+          extButtons={
+            isReadOnlyProject
+              ? undefined
+              : [
+                  <Permission request={{ resource: 'project:?/application:*', action: 'create' }} project={'?'}>
+                    <Button
+                      type="primary"
+                      onClick={() => {
+                        this.setState({ showAddApplication: true });
+                      }}
+                    >
+                      <Translation>New Application</Translation>
+                    </Button>
+                  </Permission>,
+                ]
+          }
         />
 
         <SelectSearch
@@ -231,6 +236,7 @@ class Application extends Component<Props, State> {
           {this.state.loaded && (
             <CardContend
               applications={byHealth(applicationList || [], this.state.health)}
+              projectName={this.props.currentProject?.current || undefined}
               editAppPlan={(item: ApplicationBase) => {
                 this.editAppPlan(item);
               }}

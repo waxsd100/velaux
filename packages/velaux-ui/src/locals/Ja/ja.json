@@ -1778,5 +1778,8 @@
   "This application was applied outside VelaUX. Deploying from here makes VelaUX its source of truth: VelaUX pins the deployed version, so later changes made with kubectl or GitOps are accepted but not rolled out until they are deployed from VelaUX.": "このアプリケーションは VelaUX の外部で適用されました。ここからデプロイすると VelaUX が信頼できる唯一の情報源（Source of Truth）になり、デプロイ済みバージョンが固定されるため、以降 kubectl や GitOps で行った変更は受け付けられても VelaUX から再デプロイするまでロールアウトされません。",
   "Changed outside VelaUX": "VelaUX 外部で変更あり",
   "The Application changed after its last deploy from VelaUX and the change is not rolled out, in": "VelaUX からの前回デプロイ後にアプリケーションが変更されており、まだロールアウトされていません。対象環境:",
-  "Deploy from VelaUX to roll out what VelaUX holds.": "VelaUX が保持している設定をロールアウトするには VelaUX からデプロイしてください。"
+  "Deploy from VelaUX to roll out what VelaUX holds.": "VelaUX が保持している設定をロールアウトするには VelaUX からデプロイしてください。",
+  "Managed via GitOps (Config Sync): edit via PR in the platform repository.": "GitOps（Config Sync）管理対象です。変更はプラットフォームリポジトリの PR から行ってください。",
+  "Synced from the cluster in read-only mode. VelaUX reflects its live state without modifying it.": "クラスターから読み取り専用で同期されています。VelaUX は変更を行わず、現在の稼働状態のみを表示します。",
+  "read-only application cannot be modified": "読み取り専用のアプリケーションは VelaUX から変更できません（GitOps 管理対象はプラットフォームリポジトリの PR から変更してください）"
 }

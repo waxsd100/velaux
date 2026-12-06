@@ -124,3 +124,6 @@ var ErrComponentDependsOn = NewBcode(400, 10034, "the component's dependsOn is n
 
 // ErrNeedsNewerKubeVela means the cluster's KubeVela controller is too old to honour the request.
 var ErrNeedsNewerKubeVela = NewBcode(400, 10035, "this needs a newer KubeVela")
+
+// ErrApplicationReadOnly indicates the application is read-only (addon or GitOps production) and cannot be mutated via VelaUX.
+var ErrApplicationReadOnly = NewBcode(403, 10036, "read-only application cannot be modified")

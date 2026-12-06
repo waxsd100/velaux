@@ -3,7 +3,7 @@ import { connect } from 'dva';
 import { routerRedux } from 'dva/router';
 import i18n from 'i18next';
 import React, { Component } from 'react';
-import { syncInfo } from '../../../../utils/appMeta';
+import { isAddonManaged, syncInfo } from '../../../../utils/appMeta';
 import { PageHeader } from '../../../../components/PageHeader';
 import { StatusBadge } from '../../../../components/StatusBadge';
 import type { EnvironmentStatus } from '../../../../pages/ApplicationList/components/AppStatus/health';
@@ -235,7 +235,13 @@ class ApplicationHeader extends Component<Props, State> {
             <StatusBadge
               tone="neutral"
               label="Read-only"
-              title={i18n.t('Managed by its addon: change it from the Addons page.').toString()}
+              title={i18n
+                .t(
+                  isAddonManaged(applicationDetail?.labels)
+                    ? 'Managed by its addon: change it from the Addons page.'
+                    : 'Managed via GitOps (Config Sync): edit via PR in the platform repository.'
+                )
+                .toString()}
             />
           )}
           {syncInfo(applicationDetail?.labels).fromCluster && (
@@ -244,7 +250,9 @@ class ApplicationHeader extends Component<Props, State> {
               label="Synced from cluster"
               title={i18n
                 .t(
-                  'Managed as an Application in the cluster: VelaUX picks up its changes. Deploying from here makes VelaUX its source of truth.'
+                  applicationDetail?.readOnly
+                    ? 'Synced from the cluster in read-only mode. VelaUX reflects its live state without modifying it.'
+                    : 'Managed as an Application in the cluster: VelaUX picks up its changes. Deploying from here makes VelaUX its source of truth.'
                 )
                 .toString()}
             />

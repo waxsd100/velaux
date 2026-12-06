@@ -7,6 +7,13 @@ const syncedGeneration = 'ux.oam.dev/synced-generation';
 
 // fromCluster is the source of truth of an application synced from its CR.
 const fromCluster = 'from-k8s-resource';
+// fromInner is the source of truth of an application managed by an addon or defkit module.
+const fromInner = 'from-inner-system';
+
+// isAddonManaged reports whether an application is managed internally by an addon.
+export function isAddonManaged(labels?: Record<string, string>): boolean {
+  return (labels || {})[sourceOfTruth] === fromInner;
+}
 
 // syncedDescription is the description the CR-to-VelaUX sync gives an application.
 const syncedDescription = 'Automatically converted from KubeVela Application in Kubernetes.';

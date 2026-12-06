@@ -93,6 +93,9 @@ class CardContent extends React.Component<Props, State> {
   };
 
   isEditPermission = (item: ApplicationBase, button?: boolean) => {
+    if (item?.readOnly) {
+      return null;
+    }
     const { userInfo } = this.props;
     const project = item?.project?.name || this.props.projectName || '?';
     const request = { resource: `project:${project}/application:${item.name}`, action: 'update' };
@@ -126,6 +129,9 @@ class CardContent extends React.Component<Props, State> {
   };
 
   isDeletePermission = (item: ApplicationBase, button?: boolean) => {
+    if (item?.readOnly) {
+      return null;
+    }
     const { userInfo } = this.props;
     const project = item?.project?.name || this.props.projectName || '?';
     const request = { resource: `project:${project}/application:${item.name}`, action: 'delete' };
@@ -297,12 +303,14 @@ class CardContent extends React.Component<Props, State> {
         <EmptyDock
           filtered={this.props.filtered}
           create={
-            <Permission
-              request={{ resource: `project:${projectName}/application:*`, action: 'create' }}
-              project={projectName}
-            >
-              <CreateButton onClick={() => setVisible(true)} />
-            </Permission>
+            projectName === 'production' ? null : (
+              <Permission
+                request={{ resource: `project:${projectName}/application:*`, action: 'create' }}
+                project={projectName}
+              >
+                <CreateButton onClick={() => setVisible(true)} />
+              </Permission>
+            )
           }
         />
       );
@@ -333,6 +341,8 @@ class CardContent extends React.Component<Props, State> {
           const { name, alias, icon, description, updateTime, readOnly, labels, project, status } = item;
           const showLabels = visibleLabels(labels);
           const shownDescription = isDefaultDescription(description) ? '' : description;
+          const editMenu = this.isEditPermission(item);
+          const deleteMenu = this.isDeletePermission(item);
           return (
             <div className={`app-card tone-${healthOf(status)}`} key={name}>
               <div className="app-card-head">
@@ -349,12 +359,14 @@ class CardContent extends React.Component<Props, State> {
                   </span>
                 </div>
                 <HealthBadge status={status} />
-                <Dropdown trigger={<AiOutlineMore className="app-card-more" />} align="tr br">
-                  <Menu>
-                    {this.isEditPermission(item)}
-                    {this.isDeletePermission(item)}
-                  </Menu>
-                </Dropdown>
+                {(editMenu || deleteMenu) && (
+                  <Dropdown trigger={<AiOutlineMore className="app-card-more" />} align="tr br">
+                    <Menu>
+                      {editMenu}
+                      {deleteMenu}
+                    </Menu>
+                  </Dropdown>
+                )}
               </div>
 
               {shownDescription && (

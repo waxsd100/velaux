@@ -86,6 +86,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Filter(c.RbacService.CheckPerm("application", "delete")).
 		Filter(whenQueryBool("force", c.RbacService.CheckPerm("envBinding", "recycle"))).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string")).
 		Param(ws.QueryParameter("force", "Recycle deployed Dev environments and force delete the application").DataType("boolean").Required(false)).
 		Returns(200, "OK", apis.EmptyResponse{}).
@@ -108,6 +109,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("application", "update")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string")).
 		Reads(apis.UpdateApplicationRequest{}).
 		Returns(200, "OK", apis.ApplicationBase{}).
@@ -129,6 +131,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("trigger", "create")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string")).
 		Reads(apis.CreateApplicationTriggerRequest{}).
 		Returns(200, "OK", apis.ApplicationTriggerBase{}).
@@ -140,6 +143,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("trigger", "delete")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string")).
 		Param(ws.PathParameter("token", "identifier of the trigger").DataType("string")).
 		Returns(200, "OK", apis.EmptyResponse{}).
@@ -151,6 +155,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("trigger", "update")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string")).
 		Param(ws.PathParameter("token", "identifier of the trigger").DataType("string")).
 		Returns(200, "OK", apis.ApplicationTriggerBase{}).
@@ -183,6 +188,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("application", "deploy")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string")).
 		Reads(apis.ApplicationDeployRequest{}).
 		Returns(200, "OK", apis.ApplicationDeployResponse{}).
@@ -204,6 +210,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Doc("create component  for application ").
 		Filter(c.RbacService.CheckPerm("component", "create")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Reads(apis.CreateComponentRequest{}).
@@ -227,6 +234,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Doc("update component config").
 		Filter(c.RbacService.CheckPerm("component", "update")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.componentCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application").DataType("string")).
 		Param(ws.PathParameter("compName", "identifier of the component").DataType("string")).
@@ -240,6 +248,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Doc("delete a component").
 		Filter(c.RbacService.CheckPerm("component", "delete")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.componentCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application").DataType("string")).
 		Param(ws.PathParameter("compName", "identifier of the component").DataType("string")).
@@ -263,6 +272,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Doc("create policy for application").
 		Filter(c.RbacService.CheckPerm("policy", "create")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application").DataType("string")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Reads(apis.CreatePolicyRequest{}).
@@ -285,6 +295,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Doc("detail policy for application").
 		Filter(c.RbacService.CheckPerm("policy", "delete")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application").DataType("string")).
 		Param(ws.PathParameter("policyName", "identifier of the application policy").DataType("string")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
@@ -307,6 +318,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Doc("add a source to an application").
 		Filter(c.RbacService.CheckPerm("source", "create")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application").DataType("string")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Reads(apis.CreateSourceRequest{}).
@@ -318,6 +330,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Doc("update a source of an application").
 		Filter(c.RbacService.CheckPerm("source", "update")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application").DataType("string")).
 		Param(ws.PathParameter("sourceName", "identifier of the application source").DataType("string")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
@@ -330,6 +343,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Doc("delete a source of an application").
 		Filter(c.RbacService.CheckPerm("source", "delete")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application").DataType("string")).
 		Param(ws.PathParameter("sourceName", "identifier of the application source").DataType("string")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
@@ -341,6 +355,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Doc("update policy for application").
 		Filter(c.RbacService.CheckPerm("policy", "update")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application").DataType("string")).
 		Param(ws.PathParameter("policyName", "identifier of the application policy").DataType("string")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
@@ -353,6 +368,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Doc("add trait for a component").
 		Filter(c.RbacService.CheckPerm("trait", "create")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.componentCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application").DataType("string")).
 		Param(ws.PathParameter("compName", "identifier of the component").DataType("string")).
@@ -366,6 +382,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Doc("update trait from a component").
 		Filter(c.RbacService.CheckPerm("trait", "update")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.componentCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application").DataType("string")).
 		Param(ws.PathParameter("compName", "identifier of the component").DataType("string")).
@@ -380,6 +397,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Doc("delete trait from a component").
 		Filter(c.RbacService.CheckPerm("trait", "delete")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.componentCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application").DataType("string")).
 		Param(ws.PathParameter("compName", "identifier of the component").DataType("string")).
@@ -418,6 +436,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Doc("detail revision for application").
 		Filter(c.RbacService.CheckPerm("revision", "rollback")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application").DataType("string")).
 		Param(ws.PathParameter("revision", "identifier of the application revision").DataType("string")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
@@ -440,6 +459,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Filter(c.RbacService.CheckPerm("envBinding", "create")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string")).
 		Reads(apis.CreateApplicationEnvbindingRequest{}).
 		Returns(200, "OK", apis.EnvBinding{}).
@@ -451,6 +471,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("envBinding", "update")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.envCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string")).
 		Param(ws.PathParameter("envName", "identifier of the envBinding ").DataType("string")).
@@ -464,6 +485,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("envBinding", "delete")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.envCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string")).
 		Param(ws.PathParameter("envName", "identifier of the envBinding ").DataType("string")).
@@ -526,6 +548,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("envBinding", "recycle")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.envCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string").Required(true)).
 		Param(ws.PathParameter("envName", "identifier of the application envbinding").DataType("string").Required(true)).
@@ -538,6 +561,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("envBinding", "pause")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.envCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string").Required(true)).
 		Param(ws.PathParameter("envName", "identifier of the application envbinding").DataType("string").Required(true)).
@@ -550,6 +574,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("envBinding", "resume")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.envCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string").Required(true)).
 		Param(ws.PathParameter("envName", "identifier of the application envbinding").DataType("string").Required(true)).
@@ -562,6 +587,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("envBinding", "update")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.envCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string").Required(true)).
 		Param(ws.PathParameter("envName", "identifier of the application envbinding").DataType("string").Required(true)).
@@ -575,6 +601,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("envBinding", "restart")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.envCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string").Required(true)).
 		Param(ws.PathParameter("envName", "identifier of the application envbinding").DataType("string").Required(true)).
@@ -588,6 +615,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("envBinding", "restart")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.envCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string").Required(true)).
 		Param(ws.PathParameter("envName", "identifier of the application envbinding").DataType("string").Required(true)).
@@ -623,6 +651,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Reads(apis.CreateWorkflowRequest{}).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application.").DataType("string").Required(true)).
 		Returns(200, "create success", apis.DetailWorkflowResponse{}).
 		Returns(400, "create failure", bcode.Bcode{}).
@@ -656,6 +685,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("application/workflow", "update")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.WorkflowAPI.workflowCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application.").DataType("string").Required(true)).
 		Param(ws.PathParameter("workflowName", "identifier of the workflow").DataType("string")).
@@ -668,6 +698,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("application/workflow", "delete")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.WorkflowAPI.workflowCheckFilter).
 		Param(ws.PathParameter("appName", "identifier of the application.").DataType("string").Required(true)).
 		Param(ws.PathParameter("workflowName", "identifier of the workflow").DataType("string")).
@@ -707,6 +738,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Param(ws.QueryParameter("step", "resume the workflow with specific step").DataType("string")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.WorkflowAPI.workflowCheckFilter).
 		Returns(200, "OK", apis.EmptyResponse{}).
 		Returns(400, "Bad Request", bcode.Bcode{}).
@@ -720,6 +752,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Param(ws.PathParameter("record", "identifier of the workflow record").DataType("string")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.WorkflowAPI.workflowCheckFilter).
 		Returns(200, "OK", apis.EmptyResponse{}).
 		Returns(400, "Bad Request", bcode.Bcode{}).
@@ -734,6 +767,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Param(ws.QueryParameter("rollbackVersion", "identifier of the rollback revision").DataType("string")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Filter(c.WorkflowAPI.workflowCheckFilter).
 		Returns(200, "OK", apis.WorkflowRecordBase{}).
 		Returns(400, "Bad Request", bcode.Bcode{}).
@@ -810,6 +844,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Filter(c.RbacService.CheckPerm("application", "reset")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application ").DataType("string")).
 		Returns(200, "OK", apis.AppResetResponse{}).
 		Returns(400, "Bad Request", bcode.Bcode{}).
@@ -859,6 +894,7 @@ func (c *application) GetWebServiceRoute() *restful.WebService {
 		Reads(apis.ExpressionOptInRequest{}).
 		Filter(c.RbacService.CheckPerm("application", "update")).
 		Filter(c.appCheckFilter).
+		Filter(c.appWritableFilter).
 		Param(ws.PathParameter("appName", "identifier of the application").DataType("string")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Returns(200, "OK", apis.EmptyResponse{}).
@@ -880,6 +916,10 @@ func (c *application) createApplication(req *restful.Request, res *restful.Respo
 	if err := validate.Struct(&createReq); err != nil {
 		klog.Info("validate struct err ", err)
 		bcode.ReturnError(req, res, err)
+		return
+	}
+	if createReq.Project == "production" {
+		bcode.ReturnError(req, res, bcode.ErrApplicationReadOnly)
 		return
 	}
 	// Call the domain layer code
@@ -1637,6 +1677,15 @@ func (c *application) appCheckFilter(req *restful.Request, res *restful.Response
 		return
 	}
 	req.Request = req.Request.WithContext(context.WithValue(req.Request.Context(), &apis.CtxKeyApplication, app))
+	chain.ProcessFilter(req, res)
+}
+
+func (c *application) appWritableFilter(req *restful.Request, res *restful.Response, chain *restful.FilterChain) {
+	app, _ := req.Request.Context().Value(&apis.CtxKeyApplication).(*model.Application)
+	if app != nil && app.IsReadOnly() {
+		bcode.ReturnError(req, res, bcode.ErrApplicationReadOnly)
+		return
+	}
 	chain.ProcessFilter(req, res)
 }
 

@@ -229,7 +229,11 @@ class TableList extends Component<Props, State> {
                 </Menu>
               </Dropdown>
 
-              <If condition={record.status === 'complete' || record.status == 'terminated'}>
+              <If
+                condition={
+                  !applicationDetail?.readOnly && (record.status === 'complete' || record.status == 'terminated')
+                }
+              >
                 <Permission
                   project={applicationDetail?.project?.name}
                   request={{
@@ -250,7 +254,7 @@ class TableList extends Component<Props, State> {
   render() {
     const { Column } = Table;
     const columns = this.getColumns();
-    const { list } = this.props;
+    const { list, applicationDetail } = this.props;
     const { visibleApplicationDiff, compare, diffMode, revision } = this.state;
     const baseName = 'Current Revision';
     let targetName = 'Latest Application Configuration';
@@ -284,7 +288,7 @@ class TableList extends Component<Props, State> {
                 });
               }}
               rollback2Revision={
-                diffMode === 'cluster' && revision
+                !applicationDetail?.readOnly && diffMode === 'cluster' && revision
                   ? () => {
                       this.onRollback(revision);
                     }

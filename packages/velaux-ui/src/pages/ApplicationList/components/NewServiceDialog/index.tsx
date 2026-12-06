@@ -28,9 +28,11 @@ type Props = {
 // own page, which opens once it is created.
 export const NewServiceDialog = (props: Props) => {
   const caps = useCapabilities();
+  const writableProjects = (props.projects || []).filter((p) => p.name !== 'production');
+  const selectableProjects = writableProjects.length > 0 ? writableProjects : props.projects || [];
   const field = Field.useField({
     values: {
-      project: props.project || props.projects?.[0]?.name,
+      project: props.project || selectableProjects[0]?.name,
       envs: [],
       expressions: false,
       labels: {},
@@ -195,7 +197,7 @@ export const NewServiceDialog = (props: Props) => {
             <Select
               {...init('project', { rules: [{ required: true, message: i18n.t('Choose a project').toString() }] })}
               disabled={!!props.project}
-              dataSource={(props.projects || []).map((p) => ({ value: p.name, label: p.alias || p.name }))}
+              dataSource={selectableProjects.map((p) => ({ value: p.name, label: p.alias || p.name }))}
               onChange={(v: string) => {
                 lastAutoSelectedEnvRef.current = '';
                 field.setValue('project', v);

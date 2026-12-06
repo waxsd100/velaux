@@ -18,6 +18,7 @@ package model
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	wfTypesv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
@@ -104,14 +105,36 @@ func (a *Application) IsSynced() bool {
 	return false
 }
 
-// IsReadOnly is readonly app
-// Only the source is inner, the app is readonly
-func (a *Application) IsReadOnly() bool {
+// IsGitOpsReadOnly reports whether the application belongs to the GitOps-managed
+// read-only "production" project or was synced from a prod / prod-* namespace.
+func (a *Application) IsGitOpsReadOnly() bool {
+	if a == nil {
+		return false
+	}
+	if a.Project == "production" {
+		return true
+	}
 	if a.Labels == nil {
 		return false
 	}
-	sot := a.Labels[types.LabelSourceOfTruth]
-	return sot == types.FromInner
+	if a.Labels[types.LabelSourceOfTruth] != types.FromCR {
+		return false
+	}
+	syncNS := a.Labels[LabelSyncNamespace]
+	return syncNS == "prod" || strings.HasPrefix(syncNS, "prod-")
+}
+
+// IsReadOnly reports whether the application is read-only in VelaUX:
+// either managed internally (addons / defkit modules) or managed via GitOps
+// (the "production" project or a CR synced from a prod / prod-* namespace).
+func (a *Application) IsReadOnly() bool {
+	if a == nil {
+		return false
+	}
+	if a.Labels != nil && a.Labels[types.LabelSourceOfTruth] == types.FromInner {
+		return true
+	}
+	return a.IsGitOpsReadOnly()
 }
 
 // ClusterSelector cluster selector

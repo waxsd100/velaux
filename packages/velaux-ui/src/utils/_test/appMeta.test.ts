@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 
-import { isDefaultDescription, syncInfo, visibleLabels } from '../appMeta';
+import { isAddonManaged, isDefaultDescription, syncInfo, visibleLabels } from '../appMeta';
 import { beautifyTime } from '../common';
 
 describe('application labels', () => {
@@ -27,6 +27,12 @@ describe('application labels', () => {
     });
     expect(syncInfo({ 'app.oam.dev/source-of-truth': 'from-velaux' }).fromCluster).to.equal(false);
     expect(syncInfo(undefined)).to.deep.equal({ fromCluster: false });
+  });
+
+  it('distinguishes addon-managed apps from cluster-synced GitOps apps', () => {
+    expect(isAddonManaged({ 'app.oam.dev/source-of-truth': 'from-inner-system' })).to.equal(true);
+    expect(isAddonManaged(labels)).to.equal(false);
+    expect(isAddonManaged(undefined)).to.equal(false);
   });
 });
 

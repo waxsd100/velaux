@@ -1026,6 +1026,7 @@ class ApplicationConfig extends Component<Props, State> {
           visible={Boolean(this.state.gatewayComponentName)}
           appName={appName}
           componentName={this.state.gatewayComponentName || ''}
+          envbinding={envbinding || []}
           onClose={() => this.setState({ gatewayComponentName: undefined })}
           onOK={() => {
             this.setState({ gatewayComponentName: undefined });

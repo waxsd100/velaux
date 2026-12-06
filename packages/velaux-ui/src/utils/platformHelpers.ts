@@ -125,8 +125,10 @@ export function validateDevGatewayDomain(rawDomain: string): string | undefined 
   return undefined;
 }
 
-export function defaultDevDomainForApp(appName?: string): string {
-  const clean = (appName || 'myapp')
+export function defaultDevDomainForApp(appName?: string, devNamespace?: string): string {
+  const ns = (devNamespace || '').trim().toLowerCase();
+  const base = ns.startsWith('dev-') ? ns : appName || 'myapp';
+  const clean = base
     .trim()
     .toLowerCase()
     .replace(/^dev-/, '')

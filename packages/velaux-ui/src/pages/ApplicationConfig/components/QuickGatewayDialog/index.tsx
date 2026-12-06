@@ -1,5 +1,5 @@
 import { Button, Dialog, Input, Loading, Message, NumberPicker } from '@alifd/next';
-import type { ApplicationComponent, Trait } from '@velaux/data';
+import type { ApplicationComponent, EnvBinding, Trait } from '@velaux/data';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AiOutlineDelete, AiOutlineGlobal, AiOutlinePlus, AiOutlineWarning } from 'react-icons/ai';
 
@@ -20,6 +20,7 @@ type Props = {
   visible: boolean;
   appName: string;
   componentName: string;
+  envbinding?: EnvBinding[];
   onClose: () => void;
   onOK: () => void;
 };
@@ -29,12 +30,20 @@ type RouteRow = {
   port: number;
 };
 
-const QuickGatewayDialog: React.FC<Props> = ({ visible, appName, componentName, onClose, onOK }) => {
+const QuickGatewayDialog: React.FC<Props> = ({ visible, appName, componentName, envbinding, onClose, onOK }) => {
   const [loading, setLoading] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [existingGateway, setExistingGateway] = useState<Trait | undefined>(undefined);
   const [domain, setDomain] = useState<string>('');
   const [routes, setRoutes] = useState<RouteRow[]>([{ path: '/', port: 80 }]);
+
+  const devNamespace = useMemo(() => {
+    const devBinding = (envbinding || []).find((e) =>
+      (e.appDeployNamespace || e.targets?.[0]?.cluster?.namespace || e.name || '').startsWith('dev-')
+    );
+    return devBinding?.appDeployNamespace || devBinding?.targets?.[0]?.cluster?.namespace || devBinding?.name || '';
+  }, [envbinding]);
+  const defaultDomain = useMemo(() => defaultDevDomainForApp(appName, devNamespace), [appName, devNamespace]);
 
   useEffect(() => {
     if (!visible || !appName || !componentName) {
@@ -48,7 +57,7 @@ const QuickGatewayDialog: React.FC<Props> = ({ visible, appName, componentName, 
         setExistingGateway(gwTrait);
         if (gwTrait) {
           const props = parseTraitPropertiesObject(gwTrait.properties);
-          setDomain(typeof props.domain === 'string' && props.domain ? props.domain : defaultDevDomainForApp(appName));
+          setDomain(typeof props.domain === 'string' && props.domain ? props.domain : defaultDomain);
           const httpObj = props.http && typeof props.http === 'object' ? props.http : {};
           const parsedRoutes: RouteRow[] = Object.entries(httpObj).map(([p, prt]) => ({
             path: p || '/',
@@ -56,12 +65,12 @@ const QuickGatewayDialog: React.FC<Props> = ({ visible, appName, componentName, 
           }));
           setRoutes(parsedRoutes.length > 0 ? parsedRoutes : [{ path: '/', port: primaryPort }]);
         } else {
-          setDomain(defaultDevDomainForApp(appName));
+          setDomain(defaultDomain);
           setRoutes([{ path: '/', port: primaryPort }]);
         }
       })
       .finally(() => setLoading(false));
-  }, [visible, appName, componentName]);
+  }, [visible, appName, componentName, defaultDomain]);
 
   const domainError = useMemo(() => validateDevGatewayDomain(domain), [domain]);
 
@@ -204,7 +213,7 @@ const QuickGatewayDialog: React.FC<Props> = ({ visible, appName, componentName, 
               value={domain}
               onChange={(v) => setDomain(v)}
               style={{ width: '100%' }}
-              placeholder={defaultDevDomainForApp(appName)}
+              placeholder={defaultDomain}
             />
             {!domainError && (
               <div className="qgw-prod-hint">

@@ -22,6 +22,8 @@ describe('platformHelpers', () => {
 
   it('validates single-level dev-<app>.wax100.io gateway domains and extracts URLs', () => {
     expect(defaultDevDomainForApp('RoboPolis')).to.equal('dev-robopolis.wax100.io');
+    expect(defaultDevDomainForApp('robopolice-dev-robopolice', 'dev-robopolice')).to.equal('dev-robopolice.wax100.io');
+    expect(defaultDevDomainForApp('robopolice', 'prod-robopolice')).to.equal('dev-robopolice.wax100.io');
     expect(validateDevGatewayDomain('dev-robopolis.wax100.io')).to.equal(undefined);
     expect(validateDevGatewayDomain('robopolis.wax100.io')).to.not.equal(undefined);
     expect(validateDevGatewayDomain('api.dev-robopolis.wax100.io')).to.not.equal(undefined);

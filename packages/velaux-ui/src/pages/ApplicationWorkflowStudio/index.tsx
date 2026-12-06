@@ -288,7 +288,7 @@ class ApplicationWorkflowStudio extends React.Component<Props, State> {
                     this.setState({ editMode: 'yaml' });
                   }}
                   className={classNames('edit-mode', 'two', { active: editMode === 'yaml' })}
-                  disabled={!!ref}
+                  disabled={!!ref || !!applicationDetail?.readOnly}
                 >
                   YAML
                 </Button>
@@ -302,46 +302,48 @@ class ApplicationWorkflowStudio extends React.Component<Props, State> {
                 flexWrap: 'wrap',
               }}
             >
-              <div
-                style={{
-                  display: 'flex',
-                  width: '100%',
-                  justifyContent: 'end',
-                }}
-              >
-                <MenuButton
-                  style={{ marginRight: 'var(--spacing-4)' }}
-                  autoWidth={false}
-                  label={i18n.t('More').toString()}
+              {!applicationDetail?.readOnly && (
+                <div
+                  style={{
+                    display: 'flex',
+                    width: '100%',
+                    justifyContent: 'end',
+                  }}
                 >
-                  <MenuButton.Item
-                    onClick={() => {
-                      locationService.partial({ setCanary: true });
-                      this.setState({ setCanary: true });
-                    }}
+                  <MenuButton
+                    style={{ marginRight: 'var(--spacing-4)' }}
+                    autoWidth={false}
+                    label={i18n.t('More').toString()}
                   >
-                    <Translation>Canary Rollout Setting</Translation>
-                  </MenuButton.Item>
-                </MenuButton>
-                <Button
-                  className="studio-settings-button"
-                  style={{ marginRight: '8px' }}
-                  onClick={() => this.setState({ showSettings: true })}
-                >
-                  <AiOutlineSetting />
-                  <Translation>Settings</Translation>
-                  <SettingsSummary mode={runMode} subMode={runSubMode} shared={ref} scope={this.state.sharedScope} />
-                </Button>
-                <Button
-                  disabled={!changed}
-                  loading={saveLoading}
-                  type="primary"
-                  onClick={() => confirmOrderedSave(this.state.steps || [], runMode, runSubMode, this.onSave)}
-                >
-                  <Translation>Save</Translation>
-                </Button>
-              </div>
-              {changed && (
+                    <MenuButton.Item
+                      onClick={() => {
+                        locationService.partial({ setCanary: true });
+                        this.setState({ setCanary: true });
+                      }}
+                    >
+                      <Translation>Canary Rollout Setting</Translation>
+                    </MenuButton.Item>
+                  </MenuButton>
+                  <Button
+                    className="studio-settings-button"
+                    style={{ marginRight: '8px' }}
+                    onClick={() => this.setState({ showSettings: true })}
+                  >
+                    <AiOutlineSetting />
+                    <Translation>Settings</Translation>
+                    <SettingsSummary mode={runMode} subMode={runSubMode} shared={ref} scope={this.state.sharedScope} />
+                  </Button>
+                  <Button
+                    disabled={!changed}
+                    loading={saveLoading}
+                    type="primary"
+                    onClick={() => confirmOrderedSave(this.state.steps || [], runMode, runSubMode, this.onSave)}
+                  >
+                    <Translation>Save</Translation>
+                  </Button>
+                </div>
+              )}
+              {changed && !applicationDetail?.readOnly && (
                 <div className="notice-changes">
                   <Translation>Unsaved changes</Translation>
                 </div>
@@ -380,11 +382,17 @@ class ApplicationWorkflowStudio extends React.Component<Props, State> {
                   ) : (
                     <Translation>Change them there</Translation>
                   )}
-                  , <Translation>or</Translation>
+                  {!applicationDetail?.readOnly && (
+                    <>
+                      , <Translation>or</Translation>
+                    </>
+                  )}
                 </span>
-                <Button text type="primary" onClick={this.useCopy}>
-                  <Translation>use a copy instead</Translation>
-                </Button>
+                {!applicationDetail?.readOnly && (
+                  <Button text type="primary" onClick={this.useCopy}>
+                    <Translation>use a copy instead</Translation>
+                  </Button>
+                )}
               </div>
             )}
             <WorkflowStudio
@@ -392,7 +400,7 @@ class ApplicationWorkflowStudio extends React.Component<Props, State> {
               subMode={runSubMode}
               definitions={definitions}
               steps={steps}
-              readOnly={!!ref}
+              readOnly={!!ref || !!applicationDetail?.readOnly}
               onChange={this.onChange}
             />
           </WorkflowContext.Provider>
